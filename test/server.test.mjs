@@ -62,6 +62,44 @@ test("fasilə, xəta və yenidən cəhd", async () => {
   assert.equal((await act("newProject", { name: "x", brief: "y".repeat(3001) })).status, 422);
   assert.equal((await act("constructor", {})).status, 422);
 });
+test("suallar seçimlidir: plan və iş cavabdan sonra davam edir", async () => {
+  const id = (await act("newProject", { name: "Sual", brief: "CAVABSIZ" })).result, get = (s) => s.projects.find((p) => p.id === id);
+  let s = await until((s) => get(s).stage === "plan");
+  assert.deepEqual(get(s).qs[0].o, ["Bəli", "Xeyr", "Bilmirəm"]);
+  assert.equal((await act("answer", { id, answers: [] })).status, 422);
+  await act("answer", { id, answers: [{ q: get(s).qs[0].q, a: "Bəli" }] });
+  s = await until((s) => get(s).stage === "plan" && !get(s).live);
+  assert.equal(get(s).qs.length, 0); assert.match(get(s).minutes.at(-1).text, /Cavab: Bəli/);
+  // founder planı özü dəyişir və ayrıca iş verir
+  const leyla = s.agents.find((a) => a.name === "Leyla").id, rasad = s.agents.find((a) => a.name === "Rəşad").id;
+  await act("dropTask", { id, task: get(s).tasks[0].id });
+  await act("moveTask", { id, task: get((await call("/api/state")).state).tasks[0].id, who: leyla });
+  const own = (await act("assign", { id, who: rasad, what: "SUALLI elan mətni yaz" })).result;
+  s = (await call("/api/state")).state;
+  assert.deepEqual(get(s).tasks.map((t) => t.n), [1, 2, 3]); assert.deepEqual(get(s).tasks[0].after, []); assert.equal(get(s).tasks[0].who, leyla);
+  await act("approvePlan", { id });
+  s = await until((s) => get(s).tasks.filter((t) => t.st === "done").length === 2 && get(s).tasks[2].st === "ask" && !get(s).tasks.some((t) => t.live));
+  assert.equal(get(s).stage, "work"); assert.deepEqual(get(s).tasks[2].qs[0].o, ["Bakı", "Gəncə", "Hamısı"]);
+  await stop(); await boot();
+  assert.equal(get((await call("/api/state")).state).tasks[2].st, "ask", "sual server açılanda da qalır");
+  await act("answer", { id, task: own, answers: [{ q: "Hansı şəhərdən başlayaq?", a: "Bakı" }] });
+  s = await until((s) => get(s).stage === "final");
+  assert.ok(get(s).tasks[2].out);
+  assert.equal((await act("questions", { id, task: own })).result.length, 2);
+});
+test("founderin fikrindən sonra yeni iclas olur, hazır işlər qalır", async () => {
+  let s = (await call("/api/state")).state; const p0 = s.projects[0], id = p0.id, get = (s) => s.projects.find((p) => p.id === id), outs = p0.tasks.map((t) => t.out);
+  await act("newRound", { id, note: "Mobil app da olsun" });
+  s = await until((s) => get(s).stage === "plan");
+  const r2 = get(s).minutes.filter((m) => m.r === 2);
+  assert.equal(r2[0].who, "founder"); assert.equal(r2.length, 6, "founder və beş agent yenidən danışır");
+  assert.deepEqual(get(s).tasks.slice(0, 3).map((t) => t.out), outs); assert.equal(get(s).tasks.length, 6);
+  assert.deepEqual(get(s).tasks.map((t) => t.n), [1, 2, 3, 4, 5, 6]);
+  await act("approvePlan", { id }); await until((s) => get(s).stage === "final"); await act("accept", { id });
+  const who = s.agents[2].id; await act("assign", { id, who, what: "Banner mətni" });
+  s = await until((s) => get(s).stage === "final"); assert.equal(get(s).tasks.at(-1).who, who); assert.ok(get(s).tasks.at(-1).out);
+  await act("remove", { id }); assert.equal(get((await call("/api/state")).state), undefined);
+});
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
   assert.equal((await call("/api/state", {}, a)).status, 401);
