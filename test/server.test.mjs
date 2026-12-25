@@ -142,6 +142,22 @@ test("ElevenLabs: hər agentə öz səsi, xətada aydın səbəb", async () => {
   await stop(); await boot({ ELEVENLABS_API_KEY: "k", EL: "none" }); assert.match((await say(by("Aysu").id, "Salam")).error, /Starter/);
   assert.match((await say(by("Aysu").id, "Salam")).error, /Starter/, "ikinci cəhd də eyni aydın səbəbi deyir");
 });
+test("canlı zəng: Soniox və avatar üçün qısamüddətli açar, əsas açar çıxmır", async () => {
+  const post = (p, d = {}, t) => call(p, { method: "POST", body: JSON.stringify(d) }, t);
+  await stop(); await boot(); assert.match((await post("/api/listen")).error, /SONIOX_API_KEY/);
+  assert.deepEqual((await call("/api/state")).state.ai.stt, { on: false, err: "" });
+  await stop(); await boot({ SONIOX_API_KEY: "live", ANAM_API_KEY: "live", ELEVENLABS_API_KEY: "k" });
+  const s = (await call("/api/state")).state, by = (n) => s.agents.find((a) => a.name === n).id;
+  for (const p of ["/api/listen", "/api/avatar"]) assert.equal((await post(p, {}, "yanlis")).status, 401);
+  const l = await post("/api/listen"); assert.equal(l.key, "temp-1"); assert.deepEqual(l.protocols, ["soniox-api-key", "temp-1"]); assert.ok(l.config.context.terms.includes("Leyla")); assert.ok(!JSON.stringify(l).includes('"live"'));
+  const f = (await call("/api/faces")).faces; assert.deepEqual(f.map((x) => x.sex).join(""), "qkqk");
+  const a = await post("/api/avatar", { who: by("Leyla") }), b = await post("/api/avatar", { who: by("Aysu") });
+  assert.equal(f.find((x) => x.id === a.face.id).sex, "q"); assert.notEqual(a.face.id, b.face.id); assert.equal(a.token, "jwt-" + a.face.id);
+  await act("setFace", { id: by("Leyla"), face: "avatar-003" }); assert.equal((await post("/api/avatar", { who: by("Leyla") })).face.id, "avatar-003");
+  assert.equal((await post("/api/avatar", { who: "x" })).status, 422);
+  const v = await post("/api/say", { who: by("Leyla"), text: "Salam", pcm: true }); assert.equal(v.type, "audio/pcm"); assert.equal((await say(by("Leyla"), "Salam")).type, "audio/wav");
+  await stop(); await boot({ SONIOX_API_KEY: "sehv" }); assert.match((await post("/api/listen")).error, /yanlışdır/); assert.match((await call("/api/state")).state.ai.stt.err, /yanlışdır/);
+});
 test("zəngdə veb yalnız istənəndə açılır, jurnala yalnız kodlar düşür", async () => {
   const leyla = (await call("/api/state")).state.agents.find((a) => a.name === "Leyla").id, n = async () => (await call("/api/state")).state.searches || 0;
   const a = await n(); await act("talk", { who: leyla, text: "Salam, necəsən?" }); assert.equal(await n(), a);

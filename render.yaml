@@ -16,5 +16,9 @@ services:
         sync: false
       - key: ELEVENLABS_API_KEY
         sync: false
+      - key: SONIOX_API_KEY
+        sync: false
+      - key: ANAM_API_KEY
+        sync: false
       - key: DATABASE_URL
         sync: false

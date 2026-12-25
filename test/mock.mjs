@@ -12,6 +12,13 @@ globalThis.fetch = async (u, o) => {
     const n = 8000, w = Buffer.alloc(44 + n * 2); w.write("RIFF", 0); w.writeUInt32LE(36 + n * 2, 4); w.write("WAVEfmt ", 8); w.writeUInt32LE(16, 16); w.writeUInt16LE(1, 20); w.writeUInt16LE(1, 22); w.writeUInt32LE(8000, 24); w.writeUInt32LE(16000, 28); w.writeUInt16LE(2, 32); w.writeUInt16LE(16, 34); w.write("data", 36); w.writeUInt32LE(n * 2, 40);
     return new Response(w, { status: 200, headers: { "content-type": "audio/wav" } });
   }
+  if (/api\.(soniox\.com|anam\.ai)/.test(String(u))) {
+    const J = (x, s = 200) => new Response(JSON.stringify(x), { status: s }), b = o.body ? JSON.parse(o.body) : null;
+    if (o.headers.authorization !== "Bearer live") return J({ message: "no" }, 401);
+    if (String(u).endsWith("/v1/auth/temporary-api-key")) return b.usage_type === "transcribe_websocket" && b.single_use ? J({ api_key: "temp-1", expires_at: "2027-01-01T00:00:00Z" }, 201) : J({}, 400);
+    if (String(u).includes("/v1/avatars")) return J({ data: ["woman", "man", "woman", "man"].map((g, i) => ({ id: `avatar-00${i}`, displayName: `Face${i}`, description: `A ${g} in an office`, activeVersion: "cara-4.1-express", imageUrl: "https://x/y.png" })) });
+    const p = b.personaConfig; return p.enableAudioPassthrough === true && p.maxSessionLengthSeconds === 600 ? J({ sessionToken: "jwt-" + p.avatarId }) : J({}, 400);
+  }
   if (!String(u).includes("api.anthropic.com")) return real(u, o);
   await new Promise((r) => setTimeout(r, Number(process.env.LAT || 15)));
   const b = JSON.parse(o.body), c0 = b.messages[0].content, t = typeof c0 === "string" ? c0 : c0.find((x) => x.type === "text").text, name = (/Adın: (.+?)\. V/.exec(b.system) || [])[1];

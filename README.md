@@ -7,6 +7,9 @@ AI şirkətinin mühərriki. Layihə → iclas → founderin qərarı → icra �
 | `OFFICE_TOKEN` | Ehtiyat giriş kodu, ən azı 16 simvol. Telefon dəyişəndə lazım olur |
 | `ANTHROPIC_API_KEY` | Claude açarı |
 | `ELEVENLABS_API_KEY` | İstəyə bağlı: zənglərdə real səslər. İcazə: Text to Speech, Voices (read) |
+| `SONIOX_API_KEY` | İstəyə bağlı: zəngdə nitqin tanınması. İcazə: Temporary API keys, Speech-to-text real-time |
+| `ANAM_API_KEY` | İstəyə bağlı: video zəngdə canlı avatar. Dəqiqə ilə ödənilir |
+| `AVATAR_MAX_SECONDS` | Bir avatar sessiyasının ən uzun müddəti, standart 600 |
 | `DATABASE_URL` | Postgres ünvanı. Boşdursa məlumat fayla yazılır (yalnız yerli sınaq üçün) |
 | `CLAUDE_MODEL`, `CLAUDE_LEAD_MODEL` | İstəyə bağlı: komandanın və CEO-nun modeli |
 | `WEB_SEARCH` | `off` yazılsa agentlər vebdə axtarmır. Hər axtarış ayrıca ödənişlidir |
@@ -18,5 +21,17 @@ AI şirkətinin mühərriki. Layihə → iclas → founderin qərarı → icra �
 
 Yerli: `npm ci && OFFICE_TOKEN=... ANTHROPIC_API_KEY=... npm start` · Test: `npm test` (AI cavabları saxtadır)
 
+## Canlı zəng (app üçün)
+
+Vəziyyət `state.ai.stt` və `state.ai.avatar` içindədir: `{on, err}`. `on: false` və ya xəta olsa, app telefonun öz eşitməsi ilə və avatarsız davam edir.
+
+1. `POST /api/listen` → `{url, key, protocols, config}`. App `new WebSocket(url, protocols)` açır (və ya `Authorization: Bearer key` başlığı ilə), ilk mesajda `config` göndərir (açarı ora yazma: Soniox bunu 15.01.2027-dən qəbul etmir), sonra mikrofonun PCM səsini (16 bit, 16 kHz, mono) axıdır. Boş mətn mesajı axını bitirir. Açar birdəfəlikdir.
+2. `POST /api/avatar {who}` → `{token, face, maxSecs, audio}`. `@anam-ai/js-sdk`: `createClient(token, {disableInputAudio: true})`, `SESSION_READY` gözlənilir, sonra `createAgentAudioInputStream(audio)`.
+3. Cavab hər zaman olduğu kimi `talk` ilə alınır, `POST /api/say {who, text, pcm: true}` isə avatar üçün xam səs verir: `sendAudioChunk(audio)`, sonra `endSequence()`.
+4. Founder sözü kəsəndə `interruptPersona()` və `endSequence()`, zəng bitəndə mütləq `stopStreaming()`: boş sessiya da ödənişlidir.
+
+`GET /api/faces` üzləri verir, `setFace {id, face}` agentə üz seçir. Seçilməyibsə, cinsinə uyğun üz avtomatik verilir.
+
 - `engine.mjs` iş axını və founderin əmrləri
+- `live.mjs` Soniox və Anam · `voice.mjs` ElevenLabs
 - `ai.mjs` Claude / OpenAI · `source.mjs` link və GitHub · `store.mjs` baza və şifrələmə · `server.mjs` HTTP

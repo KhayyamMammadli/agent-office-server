@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { ask, Fail, providers, webState } from "./ai.mjs";
 import{voiceState,guessSex,voices,speech}from'./voice.mjs';
+import{liveState,listenKey,faces,avatarKey}from'./live.mjs';
 import { readSource, createIssue, repoOf } from "./source.mjs";
 import { seal, unseal } from "./store.mjs";
 const uid=()=>randomUUID().slice(0,13);
@@ -28,11 +29,16 @@ export async function flush(){clearTimeout(timer);timer=null;if(saving)await sav
 function changed(){rev++;dirty=true;if(!timer)timer=setTimeout(flush,500);for(const w of waiters)w();waiters.clear()}
 // Dəyişiklik olana qədər gözləyir (long poll)
 export function waitChange(t,ms){if(t!==tag())return Promise.resolve();return new Promise(r=>{const done=()=>{clearTimeout(k);waiters.delete(done);r()};const k=setTimeout(done,ms);waiters.add(done)})}
-export function view(){const{secrets,devices,open,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:{...providers(),web:webState(),voice:voiceState()}}}
+export function view(){const{secrets,devices,open,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:{...providers(),web:webState(),voice:voiceState(),...liveState()}}}
 // Səs vəziyyəti dəyişmir, ona görə bunlar act deyil. Xəta halı dəyişəndə app xəbər tutur.
-async function voiced(f){const was=voiceState().err;try{return await f()}finally{if(voiceState().err!==was)changed()}}
+const troubles=()=>JSON.stringify([voiceState().err,liveState()]);
+async function voiced(f){const was=troubles();try{return await f()}finally{if(troubles()!==was)changed()}}
 export const listVoices=()=>voiced(async()=>(await voices()).map(({id,name,sex,az})=>({id,name,sex,az})));
-export const sayText=(who,text)=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return speech(S.agents,who,text)});
+export const sayText=(who,text,pcm)=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return speech(S.agents,who,text,pcm)});
+// Canlı zəng: telefona qısamüddətli Soniox və Anam açarları
+export const listen=()=>voiced(()=>listenKey([S.co,S.founder,...S.agents.map(a=>a.name),...S.projects.slice(0,30).map(p=>p.name)]));
+export const listFaces=()=>voiced(async()=>(await faces()).map(({id,name,sex,img})=>({id,name,sex,img})));
+export const openAvatar=who=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return avatarKey(S.agents,who)});
 
 // Telefonlar: açarın özü yox, yalnız sha256 izi saxlanır. Yalnız şirkət açılmamış və ya sahibi telefonunu ayırmış serverə kodsuz bağlanmaq olur.
 export const knownDevice=h=>(S.devices||[]).some(d=>d.h===h);
@@ -233,7 +239,8 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
   retry(d){const p=P(d.id);if(p.err)kick(p)},
   remove(d){const p=P(d.id);S.projects=S.projects.filter(x=>x!==p);S.log=S.log.filter(l=>l.pid!==p.id)},
   hire(d){if(S.agents.length>=30)throw new Fail('Komanda doludur (30 agent)');const a={id:uid(),...agentData(d)};const task=str(d.task,3000);S.agents.push(a);log(`${a.name} işə götürüldü: ${a.role}`);return{agent:a.id,task:task?newDirect(a,task).id:null}},
-  editAgent(d){const a=G(d.id),was=a.sex;Object.assign(a,agentData(d,a));if(a.sex!==was)delete a.voice},
+  editAgent(d){const a=G(d.id),was=a.sex;Object.assign(a,agentData(d,a));if(a.sex!==was){delete a.voice;delete a.face}},
+  async setFace(d){const a=G(d.id),f=(await faces()).find(x=>x.id===d.face);if(!f)throw new Fail('Avatar tapılmadı');a.face=f.id;a.faceName=f.name},
   async setVoice(d){const a=G(d.id),v=(await voices()).find(x=>x.id===d.voice);if(!v)throw new Fail('Səs tapılmadı');a.voice=v.id;a.voiceName=v.name;a.sex=v.sex},
   fire(d){const a=G(d.id);if(a.dept==='rehber')throw new Fail('CEO-nu çıxarmaq olmaz');if(activity().some(x=>x.who===a.id))throw new Fail('Agent hazırda işləyir. İşi bitəndən sonra çıxar.');S.agents=S.agents.filter(x=>x!==a);log(`${a.name} komandadan ayrıldı`)},
   direct(d){return newDirect(G(d.id),str(d.what,3000,'Tapşırıq')).id},

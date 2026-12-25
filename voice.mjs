@@ -56,19 +56,20 @@ export function assign(all, agents, who) {
   return null;
 }
 const cache = new Map(); // təkrar cümlələr (salamlaşma) üçün kredit xərclənmir
-export async function speech(agents, who, text) {
+// pcm: canlı avatar üçün xam səs (16 bit, 24 kHz, mono)
+export async function speech(agents, who, text, pcm) {
   text = String(text || "").trim().slice(0, 800); if (!text) throw new Fail("Mətn boşdur");
   if (Date.now() < blocked) throw new Fail(trouble);
   for (let round = 0; round < 2; round++) {
     const v = assign(await voices(), agents, who);
     if (!v) { trouble = "ElevenLabs hesabında səs yoxdur. My Voices-ə qadın və kişi səsi əlavə et."; throw new Fail(trouble); }
-    const k = v.id + "|" + text; if (cache.has(k)) return cache.get(k);
+    const k = v.id + (pcm ? "|pcm|" : "|") + text; if (cache.has(k)) return cache.get(k);
     let last;
     for (const model_id of MODELS()) {
       try {
-        const r = await el(`/v1/text-to-speech/${v.id}?output_format=mp3_44100_64`, { text, model_id, language_code: "az" });
-        const type = (r.headers.get("content-type") || "").split(";")[0], out = { voice: v.name, type: /^audio\/[\w-]+$/.test(type) ? type : "audio/mpeg", audio: Buffer.from(await r.arrayBuffer()).toString("base64") };
-        cache.set(k, out); if (cache.size > 40) cache.delete(cache.keys().next().value);
+        const r = await el(`/v1/text-to-speech/${v.id}?output_format=${pcm ? "pcm_24000" : "mp3_44100_64"}`, { text, model_id, language_code: "az" });
+        const type = (r.headers.get("content-type") || "").split(";")[0], out = { voice: v.name, type: pcm ? "audio/pcm" : /^audio\/[\w-]+$/.test(type) ? type : "audio/mpeg", audio: Buffer.from(await r.arrayBuffer()).toString("base64") };
+        if (!pcm || text.length < 120) cache.set(k, out); if (cache.size > 40) cache.delete(cache.keys().next().value);
         trouble = ""; return out;
       } catch (e) { last = e; if (![400, 422].includes(e.code)) break; }
     }
