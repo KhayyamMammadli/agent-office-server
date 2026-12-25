@@ -4,13 +4,15 @@ AI şirkətinin mühərriki. Layihə → iclas → founderin qərarı → icra �
 
 | Dəyişən | Nə üçündür |
 |---|---|
-| `OFFICE_TOKEN` | App-in giriş kodu, ən azı 16 simvol. Bütün `/api` ünvanları bunu tələb edir |
+| `OFFICE_TOKEN` | Ehtiyat giriş kodu, ən azı 16 simvol. Telefon dəyişəndə lazım olur |
 | `ANTHROPIC_API_KEY` | Claude açarı |
 | `DATABASE_URL` | Postgres ünvanı. Boşdursa məlumat fayla yazılır (yalnız yerli sınaq üçün) |
 | `CLAUDE_MODEL`, `CLAUDE_LEAD_MODEL` | İstəyə bağlı: komandanın və CEO-nun modeli |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | İstəyə bağlı |
 
-`OFFICE_TOKEN` dəyişsə, app-də kodu və GitHub-ı yenidən qoşmaq lazımdır.
+**Giriş:** serverə ilk qoşulan telefon onun sahibi olur (`/api/pair`), kod yazılmır. Sonra başqa telefon yalnız `OFFICE_TOKEN` ilə girə bilər.
+
+`OFFICE_TOKEN` dəyişsə, GitHub-ı yenidən qoşmaq lazımdır.
 
 Yerli: `npm ci && OFFICE_TOKEN=... ANTHROPIC_API_KEY=... npm start` · Test: `npm test` (AI cavabları saxtadır)
 

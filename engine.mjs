@@ -27,8 +27,12 @@ export async function flush(){clearTimeout(timer);timer=null;if(saving)await sav
 function changed(){rev++;dirty=true;if(!timer)timer=setTimeout(flush,500);for(const w of waiters)w();waiters.clear()}
 // Dəyişiklik olana qədər gözləyir (long poll)
 export function waitChange(t,ms){if(t!==tag())return Promise.resolve();return new Promise(r=>{const done=()=>{clearTimeout(k);waiters.delete(done);r()};const k=setTimeout(done,ms);waiters.add(done)})}
-export function view(){const{secrets,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:providers()}}
+export function view(){const{secrets,devices,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:providers()}}
 
+// Telefonlar: açarın özü yox, yalnız sha256 izi saxlanır. Boş serveri ilk qoşulan telefon götürür.
+export const knownDevice=h=>(S.devices||[]).some(d=>d.h===h);
+export async function pair(h){if(knownDevice(h))return true;if((S.devices||[]).length)return false;S.devices=[{h,at:Date.now()}];log('Telefon ofisə bağlandı');changed();await flush();return true}
+export async function unpair(h){if(!knownDevice(h))return;S.devices=S.devices.filter(d=>d.h!==h);changed();await flush()}
 const agent=id=>S.agents.find(a=>a.id===id);
 const ceo=()=>S.agents.find(a=>a.dept==='rehber')||S.agents[0];
 const project=id=>S.projects.find(p=>p.id===id);
@@ -166,7 +170,7 @@ export const acts={
     if(running.has('i'+p.id))throw new Fail('Artıq göndərilir');running.add('i'+p.id);let n=0;
     try{for(const t of p.tasks.filter(t=>t.st==='done'&&!t.issue)){t.issue=await createIssue(repo,token,t.title,`${t.out}\n\n---\nHazırlayan: ${nameOf(t.who)} · Agent Office`);n++;changed()}}finally{running.delete('i'+p.id)}
     log(`${n} iş GitHub-a göndərildi: ${p.name}`,p.id);return n},
-  wipe(){for(const p of S.projects)p.paused=true;S=fresh()}
+  wipe(){for(const p of S.projects)p.paused=true;const{devices}=S;S=fresh();if(devices)S.devices=devices}
 };
 export async function perform(name,data){if(!Object.hasOwn(acts,name))throw new Fail('Naməlum əmr');try{return await acts[name](data||{})}finally{changed()}}
 function resume(){for(const p of S.projects){p.live=null;(p.tasks||[]).forEach(t=>{t.live=null;if(t.st!=='done')t.st='wait'});if(['read','meet','work','report'].includes(p.stage)&&!p.paused&&!p.err)run(p)}

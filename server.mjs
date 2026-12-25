@@ -1,17 +1,20 @@
-// Agent Office serveri. /health istisna olmaqla hər ünvan "Authorization: Bearer OFFICE_TOKEN" tələb edir.
+// Agent Office serveri. /api ünvanları bağlı telefonun açarını və ya ehtiyat OFFICE_TOKEN kodunu tələb edir.
 import { createServer } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { openStore } from "./store.mjs";
 import { providers } from "./ai.mjs";
-import { start, flush, view, tag, waitChange, perform, isBusy, Fail } from "./engine.mjs";
+import { start, flush, view, tag, waitChange, perform, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
 
 const TOKEN = process.env.OFFICE_TOKEN || "";
 const port = Number(process.env.PORT || 3000);
 if (TOKEN.length < 16) { console.error("OFFICE_TOKEN ən azı 16 simvol olmalıdır"); process.exit(1); }
 
+if (process.env.RENDER && !process.env.DATABASE_URL) { console.error("DATABASE_URL yoxdur: Render-də fayl qalmır, məlumat itərdi"); process.exit(1); }
+
 const sha = (s) => createHash("sha256").update(s).digest(), want = sha(TOKEN);
-const authorized = (req) => timingSafeEqual(sha(String(req.headers.authorization || "").replace(/^Bearer /, "")), want);
+const given = (req) => String(req.headers.authorization || "").replace(/^Bearer /, "");
+const authorized = (req) => { const h = sha(given(req)); return timingSafeEqual(h, want) || knownDevice(h.toString("hex")); };
 // Yanlış kod cəhdləri: bütün server üçün dəqiqədə 30-dan sonra yanlış cəhdlər gözlədilir; düzgün kod həmişə keçir
 let bad = 0; setInterval(() => { bad = 0; }, 60_000).unref();
 
@@ -30,12 +33,19 @@ async function handle(req, res) {
   };
   const url = new URL(req.url, "http://x"), at = `${req.method} ${url.pathname}`;
   if (at === "GET /health") return send(200, { ok: true });
+  if (at === "POST /api/pair") {
+    if (authorized(req)) return send(200, { ok: true });
+    if (!/^[0-9a-f]{64}$/.test(given(req))) return send(400, { ok: false, error: "Telefon açarı yanlışdır" });
+    if (await pair(sha(given(req)).toString("hex"))) return send(200, { ok: true });
+    return send(409, { ok: false, code: "TAKEN", error: "Server başqa telefona bağlıdır" });
+  }
   if (!authorized(req)) { if (++bad > 30) await new Promise((r) => setTimeout(r, 3000)); return send(401, { ok: false, code: "UNAUTHORIZED", error: "Giriş kodu yanlışdır" }); }
   if (at === "GET /api/state") {
     const t = url.searchParams.get("tag") || "";
     if (t) { await waitChange(t, 25_000); if (t === tag()) return send(200, { ok: true, tag: t }); }
     return send(200, { ok: true, tag: tag(), state: view() });
   }
+  if (at === "POST /api/unpair") { await unpair(sha(given(req)).toString("hex")); return send(200, { ok: true }); }
   if (at === "POST /api/act") {
     const d = await readBody(req);
     const result = await perform(String(d.act || ""), d.data);

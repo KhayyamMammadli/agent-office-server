@@ -62,6 +62,22 @@ test("fasilə, xəta və yenidən cəhd", async () => {
   assert.equal((await act("newProject", { name: "x", brief: "y".repeat(3001) })).status, 422);
   assert.equal((await act("constructor", {})).status, 422);
 });
+test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
+  const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
+  assert.equal((await call("/api/state", {}, a)).status, 401);
+  assert.equal((await pair("qisa")).status, 400);
+  assert.equal((await pair(a)).status, 200);
+  assert.equal((await pair(b)).status, 409);
+  assert.equal((await call("/api/state", {}, b)).status, 401);
+  await stop(); await boot();
+  const s = await call("/api/state", {}, a);
+  assert.equal(s.status, 200, "server yenidən açılanda telefon tanınır");
+  assert.equal(s.state.devices, undefined);
+  assert.equal((await call("/api/state")).status, 200, "ehtiyat kod işləyir");
+  await call("/api/unpair", { method: "POST" }, a);
+  assert.equal((await call("/api/state", {}, a)).status, 401);
+  assert.equal((await pair(b)).status, 200);
+});
 test("dəyişiklik gözləyən sorğu dərhal cavab alır", async () => {
   const { tag } = await call("/api/state"); const t0 = Date.now(), wait = call(`/api/state?tag=${tag}`);
   setTimeout(() => act("setup", { co: "Noventra 2", founder: "Xəyyam" }), 100);
