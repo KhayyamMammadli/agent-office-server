@@ -47,7 +47,7 @@ async function handle(req, res) {
   }
   if (at === "POST /api/unpair") { await unpair(sha(given(req)).toString("hex")); return send(200, { ok: true }); }
   if (at === "POST /api/act") {
-    const d = await readBody(req);
+    const d = await readBody(req, 600_000);
     const result = await perform(String(d.act || ""), d.data);
     return send(200, { ok: true, result: result ?? null, tag: tag(), state: view() });
   }

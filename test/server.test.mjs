@@ -110,6 +110,16 @@ test("agentlər vebdə axtarır, mənbə yazır; axtarış bağlıdırsa iş day
   s = await until((s) => s.direct[0].st === "review");
   assert.ok(s.direct[0].out); assert.equal(s.ai.web, "off");
 });
+test("zəng: agent danışır, kameranı görür, yekundan iş verilir", async () => {
+  let s = (await call("/api/state")).state; const who = s.agents[1].id;
+  const r = await act("talk", { who, text: "Rəqiblərə baxa bilərsən?", turns: [] });
+  assert.ok(r.result.startsWith("Bəli, mən")); assert.match((await act("talk", { who, text: "Bax", turns: [], image: "AAAA" })).result, /eskizi görürəm/);
+  assert.equal((await act("endCall", { who, turns: [] })).result, null);
+  const id = (await act("endCall", { who, turns: [{ me: true, text: "Cədvəl lazımdır" }, { me: false, text: "Hazırlayaram" }], secs: 42 })).result;
+  s = (await call("/api/state")).state; assert.equal(s.talks[0].id, id); assert.equal(s.talks[0].todo[0].who, who);
+  assert.deepEqual(await act("callTask", { id, i: 0 }).then((x) => [x.status, x.error]), [200, undefined]); assert.equal((await act("callTask", { id, i: 0 })).status, 422);
+  s = await until((s) => s.direct[0].st === "review"); assert.match(s.direct[0].what, /müqayisə cədvəlini/);
+});
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
   assert.equal((await call("/api/state", {}, a)).status, 401);

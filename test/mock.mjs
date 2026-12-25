@@ -3,8 +3,10 @@ const real = globalThis.fetch;
 globalThis.fetch = async (u, o) => {
   if (!String(u).includes("api.anthropic.com")) return real(u, o);
   await new Promise((r) => setTimeout(r, Number(process.env.LAT || 15)));
-  const b = JSON.parse(o.body), t = b.messages[0].content, name = /Adın: (.+?)\. V/.exec(b.system)[1];
+  const b = JSON.parse(o.body), c0 = b.messages[0].content, t = typeof c0 === "string" ? c0 : c0.find((x) => x.type === "text").text, name = /Adın: (.+?)\. V/.exec(b.system)[1];
   const reply = (x) => new Response(JSON.stringify({ content: [{ type: "text", text: x }] }), { status: 200 });
+  if (t.includes("ZƏNGİN GEDİŞİ")) return reply(typeof c0 === "string" ? "**Bəli**, mən bunu sabaha hazırlayaram. Büdcə aralığını deyə bilərsiniz?" : "Kağızdakı eskizi görürəm, xəritə yuxarıda olsa daha rahat olar.");
+  if (t.includes("arasındakı zəngin mətni")) return reply('{"xulase":"Rəqib cədvəli razılaşdırıldı.","isler":[{"kim":"Leyla","ne":"Beş rəqib saytın müqayisə cədvəlini hazırla"}]}');
   if (t.includes("KREDITSIZ")) return new Response(JSON.stringify({ error: { message: "Your credit balance is too low" } }), { status: 400 });
   if (t.includes("VEBSIZ") && b.tools) return new Response(JSON.stringify({ error: { message: "Web search is not enabled for this organization" } }), { status: 400 });
   if (t.includes("RƏQİB") && b.tools) {

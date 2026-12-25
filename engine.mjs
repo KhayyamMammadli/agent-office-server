@@ -156,7 +156,30 @@ const agentData=(d,self)=>{const name=str(d.name,30,'Ad'),role=str(d.role,50,'V�
   if(S.agents.some(x=>x!==self&&x.name.toLowerCase()===name.toLowerCase()))throw new Fail('Bu adda agent var');
   return{name,role,brief:str(d.brief,400)||role,dept:self&&self.dept==='rehber'?'rehber':DEPTS.includes(d.dept)&&d.dept!=='rehber'?d.dept:'diger',brain:d.brain==='openai'?'openai':'claude'}};
 const newDirect=(a,what)=>{const t={id:uid(),title:clip(what.split('\n')[0],70),what,who:a.id,st:'work',out:'',at:Date.now(),created:Date.now()};S.direct.unshift(t);log(`${a.name} yeni tapşırıq aldı: ${t.title}`);runDirect(t);return t};
+/* ---------- Zəng ---------- */
+const turnsOf=t=>(Array.isArray(t)?t:[]).slice(-40).map(x=>({me:!!(x&&x.me),text:clip(x&&x.text,900)})).filter(x=>x.text);
+const talkText=(turns,a)=>turns.map(x=>`${x.me?S.founder:a.name}: ${x.text}`).join('\n');
+function callContext(a,p){
+  if(!p)return S.projects.length?`Şirkətin layihələri: ${S.projects.slice(0,8).map(x=>`${x.name}: ${clip(x.plan?x.plan.xulase:x.brief,200)}`).join('\n')}`:'Şirkətdə hələ layihə yoxdur.';
+  const mine=p.tasks.filter(t=>t.who===a.id&&t.out);
+  return`${brief(p)}${p.plan?`\n\nQƏRAR: ${p.plan.xulase}`:''}\n\nİCLASIN PROTOKOLU:\n${minutesText(p).slice(-6000)}${mine.length?`\n\nSƏNİN İŞLƏRİN:\n${mine.map(t=>`${t.title}: ${clip(t.out,1800)}`).join('\n\n')}`:''}`}
 export const acts={
+  async talk(d){const a=G(d.who),p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
+    const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
+    const out=await ask({brain:'claude',web:2,image,system:`Adın: ${a.name}. Vəzifən: ${a.role}. ${a.brief} Şirkət: ${S.co}. Bu gün: ${new Date().toISOString().slice(0,10)}.
+Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Azərbaycan dilində, canlı və peşəkar danış, 1-3 qısa cümlə, ən çox 55 söz. Siyahı, başlıq, link, emoji və mötərizə işlətmə. Lazım olsa, bir qısa sual ver. Founder ətraflı istəsə, uzun izah əvəzinə bunu ona iş kimi hazırlamağı təklif et. Eşitmə proqramı sözləri səhv yaza bilər, mənanı kontekstdən anla. Görmədiyin faktı uydurma. Vebdə yalnız founder yoxlamağı istəyəndə axtar.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':''}`,
+      prompt:`${callContext(a,p)}\n\nZƏNGİN GEDİŞİ:\n${talkText(turns,a)||'Zəng yeni başlayıb.'}\n${S.founder}: ${text}\n\n${a.name} kimi cavab ver.`,onCall(){S.calls++;if(p)p.calls=(p.calls||0)+1},onSearch(n){S.searches=(S.searches||0)+n}});
+    return out.split('\n\n**Mənbələr**')[0].replace(/[*#_`]/g,'').trim()},
+  async endCall(d){const a=G(d.who),p=d.project?S.projects.find(x=>x.id===d.project):null,turns=turnsOf(d.turns);if(turns.filter(x=>x.me).length<1)return null;
+    const c={id:uid(),who:a.id,name:a.name,project:p?p.id:null,at:Date.now(),secs:Math.min(36000,Math.max(0,Number(d.secs)||0)),video:!!d.video,turns,sum:'',todo:[]};
+    try{const r=await aiJson(ceo(),p?p.name:'Zəng',`Founder ${S.founder} ilə ${a.name} (${a.role}) arasındakı zəngin mətni:\n${talkText(turns,a)}\n\nKomanda: ${S.agents.map(x=>x.name).join(', ')}. Azərbaycan dilində yekunlaşdır. Yalnız danışılanı yaz, yeni iş uydurma. YALNIZ JSON: {"xulase":"1-3 cümlə: nə razılaşdırıldı","isler":[{"kim":"komandadan ad","ne":"zəngdə razılaşdırılan konkret iş"}]}`,p,x=>typeof x.xulase==='string');
+      c.sum=clip(r.xulase,900);c.todo=(Array.isArray(r.isler)?r.isler:[]).filter(x=>x&&x.ne).slice(0,5).map(x=>({who:(S.agents.find(y=>String(x.kim||'').toLowerCase().includes(y.name.toLowerCase()))||a).id,what:clip(x.ne,600)}))}
+    catch(e){if(!(e instanceof Fail))throw e;c.sum='Zəngin yekunu yazıla bilmədi: '+e.message}
+    S.talks=[c,...(S.talks||[])].slice(0,60);if(p&&S.projects.includes(p)&&c.todo.length+c.sum.length)p.minutes.push({who:a.id,name:a.name,role:a.role,text:`Founder ilə zəngin yekunu: ${c.sum}`,at:Date.now(),r:round(p)});
+    log(`${S.founder} ${a.name} ilə danışdı`,p?p.id:undefined);return c.id},
+  // Zəngdə razılaşdırılan işi verir
+  callTask(d){const c=(S.talks||[]).find(x=>x.id===d.id),t=c&&c.todo[d.i];if(!t)throw new Fail('İş tapılmadı');if(t.given)throw new Fail('Bu iş artıq verilib');const p=c.project&&S.projects.find(x=>x.id===c.project);
+    if(p)acts.assign({id:p.id,who:t.who,what:t.what});else acts.direct({id:t.who,what:t.what});t.given=true},
   setup(d){const first=!S.co;S.co=str(d.co,40,'Şirkətin adı');S.founder=str(d.founder,30,'Founderin adı');if(first)log(`${S.co} fəaliyyətə başladı`)},
   newProject(d){if(!S.co)throw new Fail('Əvvəl şirkəti aç');const p={id:uid(),name:str(d.name,60,'Layihənin adı'),brief:str(d.brief,3000,'Tapşırıq'),link:str(d.link,500),stage:'read',minutes:[],tasks:[],calls:0,created:Date.now(),at:Date.now()};S.projects.unshift(p);log(`Yeni layihə: ${p.name}`,p.id);run(p);return p.id},
   approvePlan(d){const p=P(d.id);stage(p,'plan');if(!p.tasks.length)throw new Fail('Planda iş yoxdur. Ən azı bir iş əlavə et.');p.qs=[];p.stage='work';p.at=Date.now();log(`${S.founder} planı təsdiqlədi: ${p.name}`,p.id);kick(p)},

@@ -31,11 +31,12 @@ export function readAnswer(content) {
   const list = [...src].slice(0, 10).map(([u, t]) => `- [${t && t !== host(u) ? `${t} (${host(u)})` : host(u)}](${u})`);
   return join(used).trim() + (list.length ? `\n\n**Mənbələr**\n${list.join("\n")}` : "");
 }
-async function claude(system, prompt, { lead, web, onSearch }) {
+async function claude(system, prompt, { lead, web, image, onSearch }) {
+  const user = { role: "user", content: image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt };
   const model = (lead && process.env.CLAUDE_LEAD_MODEL) || process.env.CLAUDE_MODEL || "claude-haiku-5-5";
-  if (!web || webState() === "off") { const d = await claudeCall(model, system + NO_WEB, [{ role: "user", content: prompt }]); return readAnswer(d.content || []); }
+  if (!web || webState() === "off") { const d = await claudeCall(model, system + NO_WEB, [user]); return readAnswer(d.content || []); }
   const tools = [{ type: "web_search_20250305", name: "web_search", max_uses: web }, { type: "web_fetch_20250910", name: "web_fetch", max_uses: web, max_content_tokens: 12_000, citations: { enabled: true } }];
-  const messages = [{ role: "user", content: prompt }], all = [];
+  const messages = [user], all = [];
   try {
     for (let i = 0; i < 5; i++) {
       const d = await claudeCall(model, system, messages, tools);
@@ -46,7 +47,7 @@ async function claude(system, prompt, { lead, web, onSearch }) {
   } catch (e) {
     if ([400, 403].includes(e.status) && /web.?(search|fetch)|tool/i.test(e.message)) {
       webOff = Date.now(); console.error("web", e.message.slice(0, 200));
-      return claude(system, prompt, { lead });
+      return claude(system, prompt, { lead, image });
     }
     throw e;
   }
@@ -63,7 +64,7 @@ async function openai(system, prompt) {
   return (d.output || []).flatMap((x) => x.content || []).filter((x) => x.type === "output_text").map((x) => x.text).join("");
 }
 
-export async function ask({ brain, lead, web, system, prompt, onCall, onSearch }) {
+export async function ask({ brain, lead, web, image, system, prompt, onCall, onSearch }) {
   const has = providers();
   const order = [brain === "openai" ? "openai" : "claude", brain === "openai" ? "claude" : "openai"].filter((k) => has[k]);
   if (!order.length) throw new Fail("Serverdə AI açarı yoxdur. Render-də ANTHROPIC_API_KEY əlavə et.");
@@ -74,7 +75,7 @@ export async function ask({ brain, lead, web, system, prompt, onCall, onSearch }
       if (i) await sleep(i * 6000);
       try {
         onCall?.();
-        const out = (await (name === "claude" ? claude(system, prompt, { lead, web, onSearch }) : openai(system + NO_WEB, prompt))).trim();
+        const out = (await (name === "claude" ? claude(system, prompt, { lead, web, image, onSearch }) : openai(system + NO_WEB, prompt))).trim();
         if (out) return out;
         last = `${title} boş cavab qaytardı.`;
       } catch (e) {
