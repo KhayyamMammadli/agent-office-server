@@ -12,6 +12,7 @@ if (TOKEN.length < 16) { console.error("OFFICE_TOKEN ən azı 16 simvol olmalıd
 
 if (process.env.RENDER && !process.env.DATABASE_URL) { console.error("DATABASE_URL yoxdur: Render-də fayl qalmır, məlumat itərdi"); process.exit(1); }
 
+let used = 0; // founderin son sorğusu
 const sha = (s) => createHash("sha256").update(s).digest(), want = sha(TOKEN);
 const given = (req) => String(req.headers.authorization || "").replace(/^Bearer /, "");
 const authorized = (req) => { const h = sha(given(req)); return timingSafeEqual(h, want) || knownDevice(h.toString("hex")); };
@@ -40,6 +41,7 @@ async function handle(req, res) {
     return send(409, { ok: false, code: "TAKEN", error: "Server başqa telefona bağlıdır" });
   }
   if (!authorized(req)) { if (++bad > 30) await new Promise((r) => setTimeout(r, 3000)); return send(401, { ok: false, code: "UNAUTHORIZED", error: "Giriş kodu yanlışdır" }); }
+  used = Date.now();
   if (at === "GET /api/state") {
     const t = url.searchParams.get("tag") || "";
     if (t) { await waitChange(t, 25_000); if (t === tag()) return send(200, { ok: true, tag: t }); }
@@ -66,9 +68,9 @@ const server = createServer((req, res) => handle(req, res).catch((e) => {
 }));
 server.listen(port, "0.0.0.0", () => console.log(`Agent Office :${port} · baza: ${store.kind} · AI: ${Object.entries(providers()).filter((x) => x[1]).map((x) => x[0]).join(", ") || "yoxdur"}`));
 
-// Render-in pulsuz planı 15 dəqiqə sorğu gəlməyəndə yatır. Yalnız iş gedərkən server özünü oyaq saxlayır.
+// Render-in pulsuz planı 15 dəqiqə sorğu gəlməyəndə yatır. Server iş gedərkən və son istifadədən sonra 1 saat özünü oyaq saxlayır.
 const self = process.env.RENDER_EXTERNAL_URL;
-if (self) setInterval(() => { if (isBusy()) fetch(`${self}/health`).catch(() => {}); }, 5 * 60_000).unref();
+if (self) setInterval(() => { if (isBusy() || Date.now() - used < 3_600_000) fetch(`${self}/health`).catch(() => {}); }, 5 * 60_000).unref();
 
 for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, async () => { setTimeout(() => process.exit(1), 8000).unref(); await flush(); await store.close(); process.exit(0); });
 process.on("unhandledRejection", (e) => console.error("unhandled", e));
