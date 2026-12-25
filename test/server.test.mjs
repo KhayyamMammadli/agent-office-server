@@ -176,7 +176,30 @@ test("CEO zəngdə agent yaradır, iş və təlimat paylayır, sonra məruzə ed
   const r = (await act("talk", { who: ceo, text: "Səhv ad" })).result; assert.match(r, /Elçin tapılmadı/); assert.ok((await call("/api/state")).state.agents.some((a) => a.name === "Leyla"), "silmə əmri icra olunmur");
   await act("endCall", { who: ceo, secs: 30, turns: [{ me: true, text: "Agent yarat" }] }); s = (await call("/api/state")).state; assert.deepEqual(s.talks[0].orders, [o.id]); assert.equal(s.talks[0].todo.length, 0);
   await act("dropRule", { id: s.rules[0].id }); assert.equal((await call("/api/state")).state.rules.length, 0);
-  await act("fire", { id: g.id });
+  assert.equal((await act("fire", { id: g.id })).status, 200);
+});
+test("texniki iş: kod, yoxlama, pull request, SQL, API və yayım yalnız təsdiqlə", async () => {
+  let s = (await call("/api/state")).state; await act("newProject", { name: "Asimos Kod", brief: "Xəritəli vakansiya saytı" });
+  s = await until((s) => ["plan", "final", "done"].includes(s.projects[0].stage)); const id = s.projects[0].id, tural = s.agents.find((a) => a.name === "Tural").id, B = async () => (await call("/api/state")).state.projects.find((p) => p.id === id).builds[0];
+  assert.match((await act("code", { id, who: tural, what: "x" })).error, /repo seçilməyib/);
+  await act("github", { token: "ghp_x" });
+  assert.equal((await call("/api/options?kind=repos")).list[0].id, "me/asimos"); assert.match((await act("connect", { id, repo: "me/yox" })).error, /tapılmadı/); assert.equal((await act("connect", { id, repo: "me/asimos" })).status, 200);
+  assert.match((await act("link", { kind: "render", key: "sehv" })).error, /etibarsızdır/); assert.match((await act("link", { kind: "custom", name: "X", base: "http://10.0.0.1", key: "k" })).error, /https/); assert.match((await act("link", { kind: "custom", name: "X", base: "https://127.0.0.1", key: "k" })).error, /olmadı/);
+  for (const k of ["render", "supabase", "vercel"]) assert.equal((await act("link", { kind: k, key: "vkey" })).status, 200);
+  const raw = JSON.stringify((await call("/api/state")).state); assert.ok(!raw.includes("vkey") && !/"key":/.test(raw), "açar app-ə göndərilmir");
+  const r = (await call("/api/options?kind=render")).list[0], db = (await call("/api/options?kind=supabase")).list[0]; s = (await call("/api/state")).state;
+  await act("connect", { id, render: r, supa: db, apis: [s.links.find((l) => l.kind === "vercel").id, "yalan"] });
+  await act("code", { id, who: tural, what: "Xəritə ekranını yaz" }); await until((s) => s.projects.find((p) => p.id === id).builds[0].st !== "work"); let b = await B();
+  assert.equal(b.err, ""); assert.equal(b.st, "review"); assert.equal(b.pr, 7); assert.equal(b.fixed, true); assert.equal(b.ci, "ok"); assert.deepEqual(b.files.map((f) => f.path).sort(), ["src/app.js", "src/map.js"]); assert.equal(b.sql.length, 1); assert.equal(b.ops.length, 1); assert.ok(b.tok > 0);
+  assert.match((await act("codeDeploy", { id, b: b.id })).error, /Əvvəl kodu/);
+  await act("codeFix", { id, b: b.id, note: "Bir də bax" }); await until((s) => s.projects.find((p) => p.id === id).builds[0].st === "review"); assert.equal((await B()).sql.length, 1);
+  await act("codeFix", { id, b: b.id, note: "Bir də bax" }); await until((s) => s.projects.find((p) => p.id === id).builds[0].st === "review"); assert.match((await B()).err, /əvvəlki versiya qalır/);
+  assert.equal((await act("codeSql", { id, b: b.id, i: 0 })).status, 200); assert.equal((await act("codeSql", { id, b: b.id, i: 0 })).status, 422); assert.equal((await act("codeCall", { id, b: b.id, i: 0 })).status, 200);
+  assert.equal((await act("codeMerge", { id, b: b.id })).status, 200); assert.equal((await act("codeMerge", { id, b: b.id })).status, 422); assert.equal((await act("codeDeploy", { id, b: b.id })).status, 200); await act("codeCheck", { id, b: b.id }); b = await B(); assert.equal(b.st, "done"); assert.equal(b.deploy.st, "live");
+  await act("code", { id, who: tural, what: "BOŞ İŞ" }); await until((s) => s.projects.find((p) => p.id === id).builds[0].st === "error"); assert.match((await B()).err, /konkret/);
+  await act("talk", { who: s.agents.find((a) => a.dept === "rehber").id, text: "Kodu yazsın" }); s = await until((s) => s.orders[0].st === "done" && s.orders[0].items[0].k === "code"); assert.equal(s.projects.find((p) => p.id === id).builds[0].st, "review");
+  assert.equal((await act("codeClose", { id, b: s.projects.find((p) => p.id === id).builds[0].id })).status, 200);
+  await act("unlink", { id: s.links.find((l) => l.kind === "supabase").id }); assert.ok(!(await call("/api/state")).state.projects.find((p) => p.id === id).dev.supa);
 });
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);

@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { openStore } from "./store.mjs";
 import { providers } from "./ai.mjs";
-import { start, flush, view, tag, waitChange, perform, listVoices, sayText, listen, listFaces, openAvatar, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
+import { start, flush, view, tag, waitChange, perform, listVoices, sayText, options, listen, listFaces, openAvatar, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
 
 const TOKEN = process.env.OFFICE_TOKEN || "";
 const port = Number(process.env.PORT || 3000);
@@ -54,6 +54,7 @@ async function handle(req, res) {
     return send(200, { ok: true, result: result ?? null, tag: tag(), state: view() });
   }
   if (at === "POST /api/diag") { const d = await readBody(req); console.log("zəng", String(d.m || "").replace(/[^\w@. -]/g, "").slice(0, 1200)); return send(200, { ok: true }); }
+  if (at === "GET /api/options") return send(200, { ok: true, list: await options({ repos: "repos", render: "render", supabase: "supabase" }[url.searchParams.get("kind")] || "repos") });
   if (at === "GET /api/voices") return send(200, { ok: true, voices: await listVoices() });
   if (at === "POST /api/say") { const d = await readBody(req); return send(200, { ok: true, ...(await sayText(String(d.who || ""), d.text, d.pcm === true)) }); }
   if (at === "POST /api/listen") return send(200, { ok: true, ...(await listen()) });

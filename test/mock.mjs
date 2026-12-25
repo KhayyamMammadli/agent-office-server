@@ -1,6 +1,47 @@
 // Saxta AI: test zamanı --import ilə yüklənir
 const real = globalThis.fetch;
+const J = (x, s = 200) => new Response(s === 204 ? null : JSON.stringify(x), { status: s });
+const G = { files: { "README.md": "# Asimos", "src/app.js": "export const title = 'Asimos';\nstart();\n", ".env": "SECRET=1" }, heads: { main: "c0" }, trees: { t0: null }, commits: { c0: "t0" }, blobs: {}, pr: null, log: [] };
+G.trees.t0 = Object.fromEntries(Object.entries(G.files).map(([p, t], i) => { G.blobs["b" + i] = t; return [p, "b" + i]; }));
+function github(u, o) {
+  const p = new URL(u).pathname.replace("/repos/me/asimos", ""), m = o?.method || "GET", d = o?.body ? JSON.parse(o.body) : null; if (m !== "GET") G.log.push(m + " " + p);
+  if (p === "/user") return J({ login: "me" }); if (p === "/user/repos") return J([{ full_name: "me/asimos", private: true, language: "JavaScript" }]);
+  if (p.startsWith("/repos/")) return J({ message: "Not Found" }, 404); if (p === "") return J({ default_branch: "main", description: "Vakansiya" });
+  let x; if ((x = /^\/git\/ref\/heads\/(.+)/.exec(p))) return G.heads[x[1]] ? J({ object: { sha: G.heads[x[1]] } }) : J({}, 404);
+  if (m === "GET" && (x = /^\/git\/commits\/(.+)/.exec(p))) return J({ tree: { sha: G.commits[x[1]] } });
+  if (m === "GET" && (x = /^\/git\/trees\/(.+)/.exec(p))) return J({ tree: Object.entries(G.trees[x[1]]).map(([path, sha]) => ({ path, sha, type: "blob", size: G.blobs[sha].length })) });
+  if (m === "GET" && (x = /^\/git\/blobs\/(.+)/.exec(p))) return J({ content: Buffer.from(G.blobs[x[1]]).toString("base64") });
+  const id = "x" + G.log.length; if (p === "/git/blobs") { G.blobs[id] = Buffer.from(d.content, "base64").toString(); return J({ sha: id }, 201); }
+  if (p === "/git/trees") { G.trees[id] = { ...G.trees[d.base_tree] }; for (const f of d.tree) if (f.sha) G.trees[id][f.path] = f.sha; else delete G.trees[id][f.path]; return J({ sha: id }, 201); }
+  if (p === "/git/commits") { G.commits[id] = d.tree; return J({ sha: id }, 201); }
+  if (p === "/git/refs") { G.heads[d.ref.slice(11)] = d.sha; return J({}, 201); } if ((x = /^\/git\/refs\/heads\/(.+)/.exec(p))) { if (m === "PATCH") G.heads[x[1]] = d.sha; else delete G.heads[x[1]]; return J({}, m === "DELETE" ? 204 : 200); }
+  if (p === "/pulls") { G.pr = d; return J({ number: 7, html_url: "https://github.com/me/asimos/pull/7" }, 201); }
+  if (p === "/pulls/7/merge") { if (d.sha !== G.heads[G.pr.head]) return J({ message: "Head changed" }, 409); G.heads.main = d.sha; return J({ sha: d.sha, merged: true }); }
+  if (p === "/pulls/7") return J({}); if (p === "/actions/runs") return J({ workflow_runs: [{ status: "completed", conclusion: "success" }] });
+  return J({ message: "?" + p }, 404);
+}
+function platform(u, o) {
+  const x = new URL(u), key = (o.headers.authorization || "").replace("Bearer ", ""), p = x.pathname.replace(/^\/v1/, ""), d = o.body ? JSON.parse(o.body) : null; if (key === "sehv") return J({ message: "Unauthorized" }, 401);
+  if (x.host === "api.render.com") return p === "/services" ? J([{ service: { id: "srv-abc1", name: "asimos-web", type: "web_service", branch: "main", autoDeploy: "no", serviceDetails: { url: "https://asimos.onrender.com" } } }]) : o.method === "POST" ? J({ id: "dep-1", status: "build_in_progress", commit: { id: d.commitId } }, 201) : J([{ deploy: { id: "dep-1", status: "live" } }]);
+  if (x.host === "api.supabase.com") { if (p === "/projects") return J([{ id: "abcdefghijklmnop", name: "asimos-db", region: "eu", status: "ACTIVE_HEALTHY" }]); G.log.push(p.split("/").slice(3).join("/") + ": " + d.query.slice(0, 40)); return J(p.endsWith("read-only") ? [{ t: "public.jobs", cols: "id bigint not null, title text" }] : []); }
+  if (x.host === "api.vercel.com") { if (o.method === "POST") { G.log.push("vercel " + p); return J({ ok: true }); } return J({ projects: [{ name: "asimos", leak: key }] }); }
+  return J({}, 404);
+}
+// Kod yazan agent: alətləri sıra ilə çağırır
+function coder(b) {
+  const n = b.messages.filter((m) => m.role === "assistant").length, t0 = b.messages[0].content[0].text, fix = t0.includes("DÜZƏLİŞ TƏLƏBİ"), names = b.tools.map((x) => x.name), last = JSON.stringify(b.messages.at(-1).content);
+  const use = (...c) => J({ stop_reason: "tool_use", usage: { input_tokens: 1000, output_tokens: 200 }, content: c.map(([name, input], i) => ({ type: "tool_use", id: `u${n}_${i}`, name, input })) });
+  if (t0.includes("BOŞ İŞ")) return J({ stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: "Hazırdır" }] });
+  if (n === 0) return use(["list_files", {}], ["read_file", { path: "src/app.js" }], ["read_file", { path: ".env" }], ["search", { text: "START" }]);
+  if (n === 1) { if (!/export const title/.test(last) || !/Məxfi fayla/.test(last) || !/src\/app.js:2/.test(last)) throw new Error("alət cavabı: " + last); return use(["edit_file", { path: "src/app.js", old: "'Asimos'", new: fix ? "'Asimos Xəritə 2'" : "'Asimos Xəritə'" }].map((x, i) => (fix && i ? { ...x, old: "'Asimos Xəritə'" } : x)), ["write_file", { path: ".github/workflows/x.yml", content: "x" }], ["write_file", { path: "src/map.js", content: `export const map = ${t0.includes('Bir də bax') ? 3 : fix ? 2 : 1};\n` }]); }
+  if (n === 2) { if (!/Actions faylını/.test(last)) throw new Error("qoruma: " + last); const l = []; if (names.includes("db_schema")) l.push(["db_schema", {}], ["propose_sql", { name: "sil", sql: "drop table jobs" }], ["propose_sql", { name: "Koordinat sütunları", sql: "alter table public.jobs add column lat float8;" }]); if (names.includes("platform_api")) l.push(["platform_api", { platform: "Vercel", method: "GET", path: "/v9/projects", why: "baxış" }], ["platform_api", { platform: "Vercel", method: "GET", path: "/v9/projects/x/env", why: "x" }], ["platform_api", { platform: "Vercel", method: "POST", path: "/v10/projects", body: { name: "asimos" }, why: "Layihəni yaradır" }]); if (l.length) return use(...l); }
+  if (n === 3 && names.includes("db_schema") && !(/public.jobs/.test(last) && /məlumat silə/.test(last) && /məxfi məlumat/.test(last) && !/vkey/.test(last))) throw new Error("platforma: " + last);
+  return use(["finish", { title: "Xəritə ekranı", summary: "Xəritə modulu əlavə olundu.\n\n- Başlıq yeniləndi", how_to_test: "Ana səhifəni aç" }]);
+}
 globalThis.fetch = async (u, o) => {
+  if (String(u).startsWith("https://api.github.com/")) return github(u, o);
+  if (/^https:\/\/api\.(render|supabase|vercel)\.com/.test(String(u))) return platform(u, o);
+  if (String(u).startsWith("https://jurnal.test/")) return J(G.log);
   if (String(u).includes("api.elevenlabs.io")) {
     const p = String(u).replace("https://api.elevenlabs.io", ""), J = (x, s = 200) => new Response(JSON.stringify(x), { status: s }), free = process.env.EL === "free", none = process.env.EL === "none";
     if (p.startsWith("/v2/voices")) return J({ voices: none ? [] : [{ voice_id: "ownfemale1", name: "Sarah - Calm", labels: { gender: "female", language: "en" } }, { voice_id: "ownmale001", name: "George", labels: { gender: "male" } }] });
@@ -21,10 +62,13 @@ globalThis.fetch = async (u, o) => {
   }
   if (!String(u).includes("api.anthropic.com")) return real(u, o);
   await new Promise((r) => setTimeout(r, Number(process.env.LAT || 15)));
+  if (JSON.parse(o.body).tools?.some((x) => x.name === "finish")) return coder(JSON.parse(o.body));
   const b = JSON.parse(o.body), c0 = b.messages[0].content, t = typeof c0 === "string" ? c0 : c0.find((x) => x.type === "text").text, name = (/Adın: (.+?)\. V/.exec(b.system) || [])[1];
   const reply = (x) => new Response(JSON.stringify({ content: [{ type: "text", text: x }] }), { status: 200 });
   if (b.system.includes("bütün komandanı canlandırırsan")) return reply('```json\n{"cavablar":[{"kim":"Leyla","soz":"Rəqiblərin üçündə xəritə yoxdur."},{"kim":"Nigar","soz":"Razı deyiləm, əvvəl moderasiyanı həll edək."}]}\n```');
+  if (t.includes("Kod yoxlaması et")) return reply(t.includes("map = 1") ? '{"qebul":false,"qeyd":"map dəyəri 2 olmalıdır"}' : '{"qebul":true,"qeyd":"Təmizdir."}');
   if (b.system.includes("emrler")) {
+    if (t.includes("Kodu yazsın")) return reply('{"soz":"Turala verdim.","emrler":[{"nov":"kod","layihe":"Asimos Kod","kim":"Tural","ne":"Xəritə ekranını yaz"}]}');
     const said = t.split("\n").filter((x) => x.startsWith("Xəyyam") || x.startsWith("Khayyam")).at(-1) || "";
     if (said.includes("Agent yarat")) return reply('```json\n{"soz":"SMM üzrə Günay işə başladı, Turala da iş verdim. Bitəndə məruzə edəcəyəm.","emrler":[{"nov":"agent","ad":"Günay","vezife":"SMM meneceri","sobe":"marketinq","mesuliyyet":"Sosial şəbəkələri aparır.","cins":"q","tapsiriq":"Bir həftəlik paylaşım planı yaz"},{"nov":"tapsiriq","kim":"Tural","ne":"Paylaşım cədvəlinin strukturunu qur"},{"nov":"telimat","kim":"hamı","ne":"Cavablar qısa olsun"}]}\n```');
     if (said.includes("Səhv ad")) return reply('{"soz":"Yoxlayıram.","emrler":[{"nov":"tapsiriq","kim":"Elçin","ne":"iş"},{"nov":"sil","kim":"Leyla"}]}');

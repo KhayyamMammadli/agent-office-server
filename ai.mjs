@@ -90,3 +90,37 @@ export async function ask({ brain, lead, web, noWeb, image, system, prompt, onCa
   }
   throw new Fail(last);
 }
+
+/* Kod işi: Claude alətlərlə addım-addım işləyir. Xərc limiti var ki, ilişmiş iş krediti yeməsin. */
+const BUDGET = () => Number(process.env.CODE_BUDGET) || 1_500_000, STEPS = 70;
+export async function toolLoop({ system, prompt, tools, run, finished, onUsage }) {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Fail("Kod yazmaq üçün serverdə Claude açarı lazımdır");
+  let model = process.env.CLAUDE_CODE_MODEL || "claude-sonnet-5-6", spent = 0, idle = 0;
+  const messages = [{ role: "user", content: [{ type: "text", text: prompt }] }];
+  for (let n = 0; n < STEPS; n++) {
+    let d; const last = messages.at(-1).content.at(-1);
+    for (let i = 0; ; i++) {
+      last.cache_control = { type: "ephemeral" };
+      try {
+        const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(280_000), headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" }, body: JSON.stringify({ model, max_tokens: 14_000, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], tools, messages }) });
+        d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(String(d?.error?.message || r.status)), { status: r.status }); break;
+      } catch (e) {
+        console.error("code", e.status || e.name, String(e.message).slice(0, 200)); const small = process.env.CLAUDE_MODEL || "claude-haiku-5-5";
+        if (e.status === 404 && model !== small) { model = small; continue; }
+        if (/credit|balance|quota|billing/i.test(e.message)) throw new Fail("Claude hesabının krediti bitib. Balansı artır və yenidən cəhd et.");
+        if ([400, 401, 403, 413].includes(e.status)) throw new Fail(`Claude sorğunu qəbul etmədi: ${String(e.message).slice(0, 140)}`);
+        if (i >= 3) throw new Fail("Claude hazırda cavab vermir. Bir az sonra yenidən cəhd et."); await sleep((i + 1) * 8000);
+      } finally { delete last.cache_control; }
+    }
+    const u = d.usage || {}; spent += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * .1 + (u.output_tokens || 0) * 5; onUsage?.(u);
+    messages.push({ role: "assistant", content: d.content?.length ? d.content : [{ type: "text", text: "..." }] });
+    const calls = (d.content || []).filter((c) => c.type === "tool_use"), out = [];
+    for (const c of calls) { let text, bad = false; if (d.stop_reason === "max_tokens" && c === calls.at(-1)) { text = "Cavab uzun oldu və kəsildi, bu çağırış icra olunmadı. Faylı hissə-hissə yaz: əvvəl write_file, sonra edit_file."; bad = true; } else try { text = String(await run(c.name, c.input || {})); } catch (e) { if (!(e instanceof Fail) || e.status === 401 || e.status === 403) throw e; text = e.message; bad = true; } out.push({ type: "tool_result", tool_use_id: c.id, content: text.slice(0, 30_000) || "boş", ...(bad ? { is_error: true } : {}) }); }
+    if (finished()) return;
+    if (spent > BUDGET()) throw new Fail("İş nəzərdə tutulandan böyük çıxdı və xərc limiti doldu. Onu daha kiçik hissəyə böl.");
+    if (!calls.length) { if (++idle > 2) throw new Fail("Agent işi bitirə bilmədi. Tapşırığı daha konkret yaz."); out.push({ type: "text", text: "Davam et. İş hazırdırsa, finish alətini çağır." }); }
+    if (n === STEPS - 12) out.push({ type: "text", text: "Az addım qalıb: işi yekunlaşdır və finish çağır." });
+    messages.push({ role: "user", content: out });
+  }
+  throw new Fail("Agent işi vaxtında bitirmədi. Tapşırığı daha kiçik hissəyə böl.");
+}

@@ -10,6 +10,8 @@ AI şirkətinin mühərriki. Layihə → iclas → founderin qərarı → icra �
 | `SONIOX_API_KEY` | İstəyə bağlı: zəngdə nitqin tanınması. İcazə: Temporary API keys, Speech-to-text real-time |
 | `ANAM_API_KEY` | İstəyə bağlı: video zəngdə canlı avatar. Dəqiqə ilə ödənilir |
 | `AVATAR_MAX_SECONDS` | Bir avatar sessiyasının ən uzun müddəti, standart 600 |
+| `CLAUDE_CODE_MODEL` | İstəyə bağlı: kod yazan model, standart `claude-sonnet-5-6` |
+| `CODE_BUDGET` | Bir kod işinin xərc limiti (çəkili token), standart 1500000 |
 | `DATABASE_URL` | Postgres ünvanı. Boşdursa məlumat fayla yazılır (yalnız yerli sınaq üçün) |
 | `CLAUDE_MODEL`, `CLAUDE_LEAD_MODEL` | İstəyə bağlı: komandanın və CEO-nun modeli |
 | `WEB_SEARCH` | `off` yazılsa agentlər vebdə axtarmır. Hər axtarış ayrıca ödənişlidir |
@@ -34,4 +36,5 @@ Vəziyyət `state.ai.stt` və `state.ai.avatar` içindədir: `{on, err}`. `on: f
 
 - `engine.mjs` iş axını və founderin əmrləri. CEO-ya zəngdə verilən əmrlər `runOrders`, məruzə `closeOrder`
 - `live.mjs` Soniox və Anam · `voice.mjs` ElevenLabs
+- `builder.mjs` repoda kod, budaq və pull request · `links.mjs` Render, Supabase və digər platformalar
 - `ai.mjs` Claude / OpenAI · `source.mjs` link və GitHub · `store.mjs` baza və şifrələmə · `server.mjs` HTTP

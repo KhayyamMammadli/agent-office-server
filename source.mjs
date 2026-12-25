@@ -11,7 +11,7 @@ export function isPrivate(ip) {
   const [a, b] = ip.split(".").map(Number);
   return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && (b === 168 || b === 0)) || (a === 198 && (b === 18 || b === 19));
 }
-async function publicUrl(u) {
+export async function publicUrl(u) {
   const url = new URL(u);
   if (!/^https?:$/.test(url.protocol) || url.username || (url.port && !["80", "443"].includes(url.port))) throw new Error("ünvan");
   const host = url.hostname.replace(/^\[|\]$/g, "");
