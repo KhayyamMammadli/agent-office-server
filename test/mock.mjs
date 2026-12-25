@@ -24,6 +24,13 @@ globalThis.fetch = async (u, o) => {
   const b = JSON.parse(o.body), c0 = b.messages[0].content, t = typeof c0 === "string" ? c0 : c0.find((x) => x.type === "text").text, name = (/Adın: (.+?)\. V/.exec(b.system) || [])[1];
   const reply = (x) => new Response(JSON.stringify({ content: [{ type: "text", text: x }] }), { status: 200 });
   if (b.system.includes("bütün komandanı canlandırırsan")) return reply('```json\n{"cavablar":[{"kim":"Leyla","soz":"Rəqiblərin üçündə xəritə yoxdur."},{"kim":"Nigar","soz":"Razı deyiləm, əvvəl moderasiyanı həll edək."}]}\n```');
+  if (b.system.includes("emrler")) {
+    const said = t.split("\n").filter((x) => x.startsWith("Xəyyam") || x.startsWith("Khayyam")).at(-1) || "";
+    if (said.includes("Agent yarat")) return reply('```json\n{"soz":"SMM üzrə Günay işə başladı, Turala da iş verdim. Bitəndə məruzə edəcəyəm.","emrler":[{"nov":"agent","ad":"Günay","vezife":"SMM meneceri","sobe":"marketinq","mesuliyyet":"Sosial şəbəkələri aparır.","cins":"q","tapsiriq":"Bir həftəlik paylaşım planı yaz"},{"nov":"tapsiriq","kim":"Tural","ne":"Paylaşım cədvəlinin strukturunu qur"},{"nov":"telimat","kim":"hamı","ne":"Cavablar qısa olsun"}]}\n```');
+    if (said.includes("Səhv ad")) return reply('{"soz":"Yoxlayıram.","emrler":[{"nov":"tapsiriq","kim":"Elçin","ne":"iş"},{"nov":"sil","kim":"Leyla"}]}');
+    return reply(`{"soz":"${t.includes("YENİ MƏRUZƏ") ? "Yeni məruzəm var" : "Hər şey qaydasındadır"}.","emrler":[]}`);
+  }
+  if (t.includes("CEO. Founderə qısa məruzə yaz")) return reply("## Nə dəyişdi\nGünay komandaya qoşuldu.\n\n## Əsas nəticələr\nPaylaşım planı hazırlanıb.\n\n## Səndən nə lazımdır\nHazırda qərar lazım deyil.");
   if (t.includes("ZƏNGİN GEDİŞİ")) return reply(typeof c0 === "string" ? "**Bəli**, mən bunu sabaha hazırlayaram. Büdcə aralığını deyə bilərsiniz?" : "Kağızdakı eskizi görürəm, xəritə yuxarıda olsa daha rahat olar.");
   if (t.includes("arasındakı zəngin mətni")) return reply('{"xulase":"Rəqib cədvəli razılaşdırıldı.","isler":[{"kim":"Leyla","ne":"Beş rəqib saytın müqayisə cədvəlini hazırla"}]}');
   if (t.includes("KREDITSIZ")) return new Response(JSON.stringify({ error: { message: "Your credit balance is too low" } }), { status: 400 });

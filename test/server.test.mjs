@@ -165,6 +165,19 @@ test("zəngdə veb yalnız istənəndə açılır, jurnala yalnız kodlar düş�
   assert.equal((await call("/api/diag", { method: "POST", body: JSON.stringify({ m: "google@0.1 <x>" }) })).status, 200);
   assert.equal((await call("/api/diag", { method: "POST", body: "{}" }, "yanlis")).status, 401);
 });
+test("CEO zəngdə agent yaradır, iş və təlimat paylayır, sonra məruzə edir", async () => {
+  let s = (await call("/api/state")).state; const ceo = s.agents.find((a) => a.dept === "rehber").id, n = s.agents.length;
+  assert.match((await act("talk", { who: ceo, text: "Vəziyyət necədir?" })).result, /qaydasındadır/); assert.equal((await call("/api/state")).state.agents.length, n, "sual əmr deyil");
+  assert.match((await act("talk", { who: ceo, text: "Agent yarat, SMM üzrə" })).result, /Günay işə başladı/);
+  s = await until((s) => s.orders?.[0]?.st === "done"); const o = s.orders[0], g = s.agents.find((a) => a.name === "Günay");
+  assert.equal(g.sex, "q"); assert.equal(g.dept, "marketinq"); assert.deepEqual(o.items.map((i) => i.k), ["agent", "task", "task", "rule"]);
+  assert.match(o.report, /Günay komandaya/); assert.equal(o.unread, true); assert.ok(o.items.filter((i) => i.task).every((i) => s.direct.find((t) => t.id === i.task).st === "done"));
+  assert.match((await act("talk", { who: ceo, text: "Nə yenilik var?" })).result, /Yeni məruzəm/); assert.ok(!(await call("/api/state")).state.orders[0].unread);
+  const r = (await act("talk", { who: ceo, text: "Səhv ad" })).result; assert.match(r, /Elçin tapılmadı/); assert.ok((await call("/api/state")).state.agents.some((a) => a.name === "Leyla"), "silmə əmri icra olunmur");
+  await act("endCall", { who: ceo, secs: 30, turns: [{ me: true, text: "Agent yarat" }] }); s = (await call("/api/state")).state; assert.deepEqual(s.talks[0].orders, [o.id]); assert.equal(s.talks[0].todo.length, 0);
+  await act("dropRule", { id: s.rules[0].id }); assert.equal((await call("/api/state")).state.rules.length, 0);
+  await act("fire", { id: g.id });
+});
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
   assert.equal((await call("/api/state", {}, a)).status, 401);

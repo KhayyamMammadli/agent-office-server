@@ -32,6 +32,6 @@ Vəziyyət `state.ai.stt` və `state.ai.avatar` içindədir: `{on, err}`. `on: f
 
 `GET /api/faces` üzləri verir, `setFace {id, face}` agentə üz seçir. Seçilməyibsə, cinsinə uyğun üz avtomatik verilir.
 
-- `engine.mjs` iş axını və founderin əmrləri
+- `engine.mjs` iş axını və founderin əmrləri. CEO-ya zəngdə verilən əmrlər `runOrders`, məruzə `closeOrder`
 - `live.mjs` Soniox və Anam · `voice.mjs` ElevenLabs
 - `ai.mjs` Claude / OpenAI · `source.mjs` link və GitHub · `store.mjs` baza və şifrələmə · `server.mjs` HTTP
