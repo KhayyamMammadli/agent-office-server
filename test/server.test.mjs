@@ -140,6 +140,7 @@ test("ElevenLabs: hər agentə öz səsi, xətada aydın səbəb", async () => {
   assert.equal((await call("/api/voices", {}, "yanlis")).status, 401);
   await stop(); await boot({ ELEVENLABS_API_KEY: "k", EL: "free" }); assert.equal((await say(by("Aysu").id, "Salam")).voice, "Sarah", "pulsuz planda hesabın öz səsi");
   await stop(); await boot({ ELEVENLABS_API_KEY: "k", EL: "none" }); assert.match((await say(by("Aysu").id, "Salam")).error, /Starter/);
+  assert.match((await say(by("Aysu").id, "Salam")).error, /Starter/, "ikinci cəhd də eyni aydın səbəbi deyir");
 });
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);

@@ -22,12 +22,13 @@ async function el(path, body) {
   throw Object.assign(new Fail(explain(r.status, d)), { code: r.status });
 }
 const sexOf = (g) => (g === "female" ? "q" : g === "male" ? "k" : "");
+const nameSex = (n) => (/qad[ıi]n|female|woman/i.test(n || "") ? "q" : /ki[şs]i|\bmale|\bman\b/i.test(n || "") ? "k" : guessSex(String(n || "").trim().split(/\s+/)[0]));
 const isAz = (v) => /^az/i.test(v.labels?.language || v.language || "") || (v.verified_languages || []).some((l) => /^az/i.test(l.language || ""));
 // Sıra: Azərbaycan dilinin öz səsləri, sonra hesabdakı səslər, sonra kitabxanadakı türk səsləri
 async function load() {
   const own = (await (await el("/v2/voices?page_size=100&include_total_count=false")).json()).voices || [];
-  const out = own.map((v) => ({ id: v.voice_id, name: v.name, sex: sexOf(v.labels?.gender), az: isAz(v), lib: false, rank: isAz(v) ? 0 : 2 }));
-  if (Date.now() - libOff > 1_800_000) {
+  const out = own.map((v) => ({ id: v.voice_id, name: v.name, sex: sexOf(v.labels?.gender) || nameSex(v.name), az: isAz(v), lib: false, rank: isAz(v) ? 0 : 2 }));
+  if (Date.now() - libOff > 300_000) {
     const q = ["az", "tr"].flatMap((l) => ["female", "male"].map((g) => [l, g]));
     const got = await Promise.all(q.map(async ([l, g]) => { try { return ((await (await el(`/v1/shared-voices?page_size=12&language=${l}&gender=${g}`)).json()).voices || []).map((v) => ({ id: v.voice_id, name: v.name, sex: sexOf(v.gender) || sexOf(g), az: l === "az", lib: true, rank: l === "az" ? 1 : 3 })); } catch { return []; } }));
     out.push(...got.flat());
@@ -70,7 +71,9 @@ export async function speech(agents, who, text) {
     }
     // Pulsuz planda kitabxana səsləri API ilə bağlıdır: yalnız hesabın öz səsləri ilə bir də yoxlanır
     if (v.lib && [400, 401, 402, 403].includes(last.code) && !/krediti|icazəsi|yanlışdır/.test(last.message)) {
-      libOff = Date.now(); list = list.filter((x) => !x.lib); if (list.length) continue;
+      list = list.filter((x) => !x.lib);
+      // Plan alınandan sonra kitabxana tez açılsın: 5 dəqiqəyə yenidən yoxlanır, öz səsi yoxdursa dərhal
+      if (list.length) { libOff = Date.now(); listAt = Date.now() - 3_300_000; continue; }
       trouble = "Bu səslər üçün ElevenLabs-da Starter planı lazımdır"; list = null; throw new Fail(trouble);
     }
     trouble = last.message; throw last;
