@@ -12,6 +12,7 @@ AI şirkətinin mühərriki. Layihə → iclas → founderin qərarı → icra �
 | `AVATAR_MAX_SECONDS` | Bir avatar sessiyasının ən uzun müddəti, standart 600 |
 | `CLAUDE_CODE_MODEL` | İstəyə bağlı: kod yazan model, standart `claude-sonnet-5-6` |
 | `CODE_BUDGET` | Bir kod işinin xərc limiti (çəkili token), standart 1500000 |
+| `CLAUDE_TALK_MODEL` | İstəyə bağlı: zəngdə danışan model |
 | `DATABASE_URL` | Postgres ünvanı. Boşdursa məlumat fayla yazılır (yalnız yerli sınaq üçün) |
 | `CLAUDE_MODEL`, `CLAUDE_LEAD_MODEL` | İstəyə bağlı: komandanın və CEO-nun modeli |
 | `WEB_SEARCH` | `off` yazılsa agentlər vebdə axtarmır. Hər axtarış ayrıca ödənişlidir |

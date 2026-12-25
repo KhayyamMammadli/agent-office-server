@@ -144,7 +144,7 @@ test("ElevenLabs: hər agentə öz səsi, xətada aydın səbəb", async () => {
 });
 test("canlı zəng: Soniox və avatar üçün qısamüddətli açar, əsas açar çıxmır", async () => {
   const post = (p, d = {}, t) => call(p, { method: "POST", body: JSON.stringify(d) }, t);
-  await stop(); await boot(); assert.match((await post("/api/listen")).error, /SONIOX_API_KEY/);
+  await stop(); await boot(); assert.match((await post("/api/listen")).error, /nitq tanıma açarı/);
   assert.deepEqual((await call("/api/state")).state.ai.stt, { on: false, err: "" });
   await stop(); await boot({ SONIOX_API_KEY: "live", ANAM_API_KEY: "live", ELEVENLABS_API_KEY: "k" });
   const s = (await call("/api/state")).state, by = (n) => s.agents.find((a) => a.name === n).id;
@@ -200,6 +200,20 @@ test("texniki iş: kod, yoxlama, pull request, SQL, API və yayım yalnız təsd
   await act("talk", { who: s.agents.find((a) => a.dept === "rehber").id, text: "Kodu yazsın" }); s = await until((s) => s.orders[0].st === "done" && s.orders[0].items[0].k === "code"); assert.equal(s.projects.find((p) => p.id === id).builds[0].st, "review");
   assert.equal((await act("codeClose", { id, b: s.projects.find((p) => p.id === id).builds[0].id })).status, 200);
   await act("unlink", { id: s.links.find((l) => l.kind === "supabase").id }); assert.ok(!(await call("/api/state")).state.projects.find((p) => p.id === id).dev.supa);
+});
+test("canlı danışıq: cümlə-cümlə səs, təkrar salam yoxdur, CEO əmri işləyir", async () => {
+  await stop(); await boot({ ELEVENLABS_API_KEY: "k" });
+  const post = (p, b) => call(p, { method: "POST", body: JSON.stringify(b) }); let s = (await call("/api/state")).state; const by = (n) => s.agents.find((a) => a.name === n).id;
+  const all = async (b) => { let r = await post("/api/live", b); if (r.error) return r; const l = [r.seg]; for (let i = 1; !r.done; i++) { r = await call(`/api/live?id=${r.id}&i=${i}`); if (r.seg) l.push(r.seg); } return { l, did: r.did }; };
+  const turns = [{ me: false, who: by("Leyla"), text: "Salam. Eşidirəm." }];
+  let r = await all({ who: by("Leyla"), text: "Büdcə necə olsun?", turns }); assert.ok(r.l.length >= 2, "cümlələrə bölünür"); assert.ok(!/salam/i.test(r.l.map((x) => x.text).join(" ")), "yenidən salam vermir"); assert.match(r.l[0].text, /^Bəli/); assert.ok(r.l.every((x) => x.audio && x.type === "audio/wav" && !/\*/.test(x.text)));
+  r = await all({ who: "all", text: "Nə düşünürsünüz?", turns }); assert.deepEqual(r.l.map((x) => x.who), [by("Leyla"), by("Nigar")]); assert.ok(!/^Leyla/.test(r.l[0].text));
+  const n = s.agents.length; r = await all({ who: s.agents.find((a) => a.dept === "rehber").id, text: "Agent yarat", turns }); assert.match(r.did, /Yeni agent: Günay/); assert.ok(!/###|nov/.test(r.l.map((x) => x.text).join(" "))); s = (await call("/api/state")).state; assert.equal(s.agents.length, n + 1);
+  r = await all({ who: by("Leyla"), text: "RƏQİB saytlarını yoxla", turns }); assert.match(r.l[0].text, /yoxlayıram/); assert.ok(r.l.length >= 2);
+  assert.equal((await call("/api/live?id=yox&i=0")).status, 422); assert.equal((await call("/api/live?id=yox&i=0", {}, "yanlis")).status, 401);
+  const l = await post("/api/listen", {}); assert.equal(l.kind, "scribe"); assert.match(l.url, /token=sutkn_1/); assert.match(l.url, /keyterms=Leyla/); assert.ok(!l.url.includes("xi-api"));
+  await stop(); await boot({ ELEVENLABS_API_KEY: "k", EL: "nostt" }); assert.match((await post("/api/listen", {})).error, /Speech to Text/); assert.match((await call("/api/state")).state.ai.stt.err, /Speech to Text/);
+  await until((s) => s.orders[0].st === "done"); await act("fire", { id: s.agents.find((a) => a.name === "Günay").id }); await stop(); await boot();
 });
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);

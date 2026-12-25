@@ -44,6 +44,7 @@ globalThis.fetch = async (u, o) => {
   if (String(u).startsWith("https://jurnal.test/")) return J(G.log);
   if (String(u).includes("api.elevenlabs.io")) {
     const p = String(u).replace("https://api.elevenlabs.io", ""), J = (x, s = 200) => new Response(JSON.stringify(x), { status: s }), free = process.env.EL === "free", none = process.env.EL === "none";
+    if (p.startsWith("/v1/single-use-token")) return process.env.EL === "nostt" ? J({ detail: { status: "missing_permissions" } }, 401) : J({ token: "sutkn_1" });
     if (p.startsWith("/v2/voices")) return J({ voices: none ? [] : [{ voice_id: "ownfemale1", name: "Sarah - Calm", labels: { gender: "female", language: "en" } }, { voice_id: "ownmale001", name: "George", labels: { gender: "male" } }] });
     if (p.startsWith("/v1/shared-voices")) { const q = new URL(u).searchParams, l = q.get("language"), g = q.get("gender"); return J({ voices: (l === "az" ? ["Birinci", "İkinci"] : ["Türk"]).map((n, i) => ({ voice_id: `lib${l}${g}${i}0`, name: `${n} ${g === "female" ? "qadın" : "kişi"}`, gender: g })) }); }
     const id = p.split("/")[3].split("?")[0], b = JSON.parse(o.body);
@@ -61,6 +62,15 @@ globalThis.fetch = async (u, o) => {
     const p = b.personaConfig; return p.enableAudioPassthrough === true && p.maxSessionLengthSeconds === 600 ? J({ sessionToken: "jwt-" + p.avatarId }) : J({}, 400);
   }
   if (!String(u).includes("api.anthropic.com")) return real(u, o);
+  { const q = JSON.parse(o.body); if (q.stream) { // axın: eyni saxta cavab yeni formata çevrilir
+    if (q.thinking?.type !== "disabled" || !q.system[0].text.includes("SALAM VERMƏ")) throw new Error("canlı sorğu");
+    const group = q.system[0].text.includes('"Ad: söz"'), sys = q.system[0].text;
+    const r = await globalThis.fetch(u, { ...o, body: JSON.stringify({ ...q, stream: false, system: sys + (sys.includes("###EMR") ? " emrler" : "") }) }), d = await r.json(); if (!r.ok) return new Response(JSON.stringify(d), { status: r.status });
+    let t = d.content.map((c) => c.text || "").join(""); const j = /\{[\s\S]*\}/.exec(t); if (j) { const x = JSON.parse(j[0]); t = group ? x.cavablar.map((c) => `${c.kim}: ${c.soz}`).join("\n") : x.soz + (x.emrler.length ? "\n###EMR\n" + JSON.stringify(x.emrler) : ""); }
+    else t = "Salam, " + (/Founder (\S+) ilə/.exec(sys)?.[1] || "") + "! " + t;
+    const ev = (e) => `event: x\ndata: ${JSON.stringify(e)}\n\n`, parts = t.match(/[\s\S]{1,7}/g), enc = new TextEncoder(); process.env.LIVE_LAST = t;
+    return new Response(new ReadableStream({ async start(c) { for (const p of parts) { c.enqueue(enc.encode(ev({ type: "content_block_delta", delta: { type: "text_delta", text: p } }))); await new Promise((r) => setTimeout(r, 2)); } c.enqueue(enc.encode(ev({ type: "message_delta", delta: { stop_reason: "end_turn" } }))); c.close(); } }), { status: 200 });
+  } }
   await new Promise((r) => setTimeout(r, Number(process.env.LAT || 15)));
   if (JSON.parse(o.body).tools?.some((x) => x.name === "finish")) return coder(JSON.parse(o.body));
   const b = JSON.parse(o.body), c0 = b.messages[0].content, t = typeof c0 === "string" ? c0 : c0.find((x) => x.type === "text").text, name = (/Adın: (.+?)\. V/.exec(b.system) || [])[1];

@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { openStore } from "./store.mjs";
 import { providers } from "./ai.mjs";
-import { start, flush, view, tag, waitChange, perform, listVoices, sayText, options, listen, listFaces, openAvatar, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
+import { start, flush, view, tag, waitChange, perform, listVoices, sayText, options, liveStart, liveNext, listen, listFaces, openAvatar, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
 
 const TOKEN = process.env.OFFICE_TOKEN || "";
 const port = Number(process.env.PORT || 3000);
@@ -57,7 +57,9 @@ async function handle(req, res) {
   if (at === "GET /api/options") return send(200, { ok: true, list: await options({ repos: "repos", render: "render", supabase: "supabase" }[url.searchParams.get("kind")] || "repos") });
   if (at === "GET /api/voices") return send(200, { ok: true, voices: await listVoices() });
   if (at === "POST /api/say") { const d = await readBody(req); return send(200, { ok: true, ...(await sayText(String(d.who || ""), d.text, d.pcm === true)) }); }
-  if (at === "POST /api/listen") return send(200, { ok: true, ...(await listen()) });
+  if (at === "POST /api/live") return send(200, { ok: true, ...(await liveStart(await readBody(req, 600_000))) });
+  if (at === "GET /api/live") return send(200, { ok: true, ...(await liveNext(url.searchParams.get("id"), Number(url.searchParams.get("i")))) });
+  if (at === "POST /api/listen") return send(200, { ok: true, ...(await listen((await readBody(req)).alt === true)) });
   if (at === "GET /api/faces") return send(200, { ok: true, ...(await listFaces()) });
   if (at === "POST /api/avatar") { const d = await readBody(req); return send(200, { ok: true, ...(await openAvatar(String(d.who || ""))) }); }
   return send(404, { ok: false, error: "Tapılmadı" });

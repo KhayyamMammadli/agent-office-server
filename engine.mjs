@@ -1,6 +1,7 @@
 // Şirkətin iş mühərriki: layihə → iclas → qərar → icra → yoxlama → yekun hesabat.
 import { randomUUID } from "node:crypto";
 import { ask, Fail, providers, webState } from "./ai.mjs";
+import{askLive}from'./ai.mjs';
 import{voiceState,guessSex,voices,speech}from'./voice.mjs';
 import{liveState,listenKey,faces,avatarKey,pickFace}from'./live.mjs';
 import { readSource, createIssue, repoOf } from "./source.mjs";
@@ -38,7 +39,7 @@ async function voiced(f){const was=troubles();try{return await f()}finally{if(tr
 export const listVoices=()=>voiced(async()=>(await voices()).map(({id,name,sex,az})=>({id,name,sex,az})));
 export const sayText=(who,text,pcm)=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return speech(S.agents,who,text,pcm)});
 // Canlı zəng: telefona qısamüddətli Soniox və Anam açarları
-export const listen=()=>voiced(()=>listenKey([S.co,S.founder,...S.agents.map(a=>a.name),...S.projects.slice(0,30).map(p=>p.name)]));
+export const listen=alt=>voiced(async()=>{listVoices().catch(()=>{});return listenKey([S.co,S.founder,...S.agents.map(a=>a.name),...S.projects.slice(0,30).map(p=>p.name)],alt)});
 export const listFaces=()=>voiced(async()=>{const l=await faces();return{faces:l.map(({id,name,sex,img})=>({id,name,sex,img})),of:Object.fromEntries(S.agents.map(a=>[a.id,(pickFace(l,S.agents,a.id)||{}).id||'']))}});
 export const openAvatar=who=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return avatarKey(S.agents,who)});
 
@@ -257,6 +258,49 @@ function callContext(a,p){
 const WEBASK=/yoxla|axtar|internet|sayt|veb|web|google|link|onlayn|\.az|\.com|xəbər|məzənnə|bazar qiym|rəqib/i;
 const wantsWeb=(t,turns)=>WEBASK.test(t)||(/^\s*(bəli|hə|həə|aha|ok|okey|olar|yaxşı|buyur|et)(?=$|[\s,.!])/i.test(t)&&WEBASK.test((turns.at(-1)||{}).text||''));
 const NOT_NOW='\n\nVeb axtarışın var, amma bu cavabda açılmayıb. "İnternetə çıxışım yoxdur" demə. Sayt və ya təzə məlumat lazımdırsa, "Saytı yoxlayım?" deyə soruş. Yoxlamadığını yoxlanmış kimi göstərmə.';
+/* ---------- Canlı danışıq ----------
+   Claude yazdıqca mətn cümlələrə bölünür və hər cümlənin səsi dərhal hazırlanır. Telefon birinci cümləni alan kimi oxuyur, qalanını ardınca istəyir. */
+const LIVE=new Map();
+const HI=/^\s*(salam(lar|ün əleyküm)?|sabahınız xeyir|axşamınız xeyir|xoş gördük)(?=[\s,.!]|$)[\s,.!]*/i;
+// Zəngdə salamlaşma artıq olub: model yenə salam yazsa və ya hər dəfə ad çəksə, atılır
+function tidy(t,turns){const f=S.founder.split(' ')[0],nm=new RegExp(`^\\s*${f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(\\s+(bəy|müəllim))?\\s*[,.!]+\\s*`,'i');let x=t;if(turns.some(y=>!y.me)){x=x.replace(HI,'');x=x.replace(nm,'')}x=x.trim();return x?x[0].toLocaleUpperCase('az')+x.slice(1):turns.some(y=>!y.me)?'':t.trim()}
+const plainText=t=>String(t||'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*#_`]/g,'').replace(/\s+/g,' ').trim();
+export async function liveStart(d){
+  const all=d.who==='all',a=all?ceo():G(d.who),boss=!all&&a.id===ceo().id,p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
+  const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
+  const l={id:randomUUID(),segs:[],done:false,err:null,did:'',wait:new Set(),at:Date.now()},wake=()=>{for(const f of l.wait)f();l.wait.clear()};
+  for(const[k,x]of LIVE)if(Date.now()-x.at>300_000)LIVE.delete(k);LIVE.set(l.id,l);
+  const team=S.agents.slice(0,12);let who=a.id,buf='',first=true,head=true,stop=false;
+  const say=(w,t)=>{t=plainText(t);if(first)t=tidy(t,turns);if(!t)return;first=false;const n=l.segs.length,g={who:w,text:t,audio:'',type:'',ready:false};l.segs.push(g);
+    const prev=l.segs[n-2]; // eyni anda ən çox iki səs hazırlanır
+    g.job=(async()=>{if(voiceState().on){if(prev)await prev.job;const r=await voiced(()=>speech(S.agents,w,t));g.audio=r.audio;g.type=r.type}})().catch(e=>{g.err=e instanceof Fail?e.message:'Səs alınmadı'}).finally(()=>{g.ready=true;wake()})};
+  // Birinci cümlə dərhal gedir, sonrakılar bir az böyük hissələrlə (səs daha təbii olur)
+  const cut=end=>{for(;;){const min=l.segs.length?90:6,m=[...buf.matchAll(/[.!?…]+["”»)]?(?=\s)/g)].find(x=>x.index+x[0].length>=min);if(!m)break;const k=m.index+m[0].length;say(who,buf.slice(0,k));buf=buf.slice(k)}if(end){say(who,buf);buf=''}};
+  let line='';
+  const feed=t=>{if(stop)return;
+    if(all){line+=t;for(;;){if(head){const m=/^\s*([^:\n]{2,24}):\s*/.exec(line),x=m&&team.find(y=>m[1].toLowerCase().includes(y.name.toLowerCase()));if(x){who=x.id;line=line.slice(m[0].length);head=false}else if(line.length<30&&!/\n/.test(line.trimStart()))return;else head=false}
+        const k=line.indexOf('\n');if(k<0){buf+=line;line='';cut();return}buf+=line.slice(0,k);line=line.slice(k+1);cut(1);head=true;if(!line)return}}
+    buf+=t;if(boss){const k=buf.indexOf('###');if(k>=0){buf=buf.slice(0,k);stop=true;cut(1);return}const h=buf.search(/#+$/);if(h>=0){const tail=buf.slice(h);buf=buf.slice(0,h);cut();buf+=tail;return}}cut()};
+  const spoken=`Cavabın səslə oxunur: Azərbaycan dilində, canlı insan kimi danış. Birinci cümlə qısa olsun və birbaşa cavab versin. Siyahı, başlıq, link, emoji və mötərizə işlətmə. Rəqəmləri sözlə yaz.
+Zəng davam edir və salamlaşma olub: SALAM VERMƏ, founderin adını hər cavabda çəkmə, özünü təqdim etmə, onun sualını və əvvəl dediyini təkrar etmə.
+Founderin sözünü proqram mətnə çevirir və səhv yaza bilər. Oxşar səslənən sözü söhbətdən, layihə və əməkdaş adlarından tap və düzgün mənaya cavab ver, səhvi qeyd etmə. Məna doğrudan qaranlıqdırsa, uydurma, bir qısa sualla dəqiqləşdir.
+Görmədiyin faktı uydurma.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':d.video?' Bu cavaba kamera şəkli qoşulmayıb. Founder nəsə göstərirsə, "Kameraya göstər, baxım" de.':''}`;
+  const today=`Bu gün: ${new Date().toISOString().slice(0,10)}.`;
+  const system=all?`Sən ${S.co} şirkətinin video iclasında bütün komandanı canlandırırsan. ${today}\nKomanda:\n${team.map(x=>`${x.name}: ${x.role}. ${x.brief}`).join('\n')}\n${spoken}\nSuala ən uyğun 1-3 nəfər növbə ilə cavab verir. Founder kiminsə adını çəkibsə, yalnız o danışır. Hər kəs öz sahəsindən danışır, bir-birini təkrarlamır, razı deyilsə açıq deyir. Hər nəfər 1-2 qısa cümlə, ən çox 30 söz.${rulesFor({id:''})}\nFORMAT: hər danışan yeni sətirdə, yalnız "Ad: söz".${NOT_NOW}\n\n${p?`${brief(p)}${p.plan?`\n\nQƏRAR: ${p.plan.xulase}`:''}\n\nƏVVƏLKİ PROTOKOL:\n${minutesText(p).slice(-6000)}\n\nGÖRÜLƏN İŞLƏR:\n${p.tasks.filter(t=>t.out).map(t=>`${t.title} (${nameOf(t.who)}): ${clip(t.out,700)}`).join('\n')}`:callContext(null,null)}`
+   :`Adın: ${a.name}. Vəzifən: ${a.role}. ${a.brief} Şirkət: ${S.co}. ${today}\nFounder ${S.founder} ilə zəngdə danışırsan. ${spoken} 1-3 qısa cümlə, ən çox 45 söz. Founder ətraflı istəsə, uzun izah əvəzinə bunu ona iş kimi hazırlamağı təklif et.${rulesFor(a)}${boss?CEO_TALK().split('YALNIZ JSON qaytar')[0]+'FORMAT: əvvəl yalnız səslə deyiləcək söz. Əmr varsa, sonra yeni sətirdə ###EMR və növbəti sətirdə əmrlərin JSON massivi, məsələn [{"nov":"tapsiriq","kim":"Tural","ne":"..."}]. Əmr yoxdursa, ###EMR yazma. "soz" və "emrler" sözlərini işlətmə.':''}${NOT_NOW}\n\n${boss?status()+'\n\n':''}${callContext(a,p)}`;
+  const prompt=`ZƏNGİN GEDİŞİ:\n${talkText(turns,all?null:a)||'Zəng yeni başlayıb.'}\n${S.founder}: ${text}\n\n${all?'Komandanın cavabı:':`${a.name} kimi cavab ver.`}`,count=()=>{S.calls++;if(p)p.calls=(p.calls||0)+1};
+  (async()=>{const t0=Date.now();let raw='';
+    if(wantsWeb(text,turns)){first=false;say(who,'Bir saniyə, yoxlayıram.');raw=await ask({brain:'claude',web:2,image,lead:boss||all,system:system.replace(NOT_NOW,''),prompt,onCall:count,onSearch(n){S.searches=(S.searches||0)+n}});raw=raw.split('\n\n**Mənbələr**')[0];feed(raw)}
+    else{count();try{raw=(await askLive({lead:boss||all,image,system,prompt,max:boss?1800:700,onText:feed})).text}catch(e){if(!providers().openai||l.segs.length)throw e;raw=await ask({brain:'openai',system,prompt,onCall:count});feed(raw)}}
+    if(!stop)cut(1);
+    if(boss){for(const o of S.orders||[])delete o.unread;const k=raw.indexOf('###');if(k>=0){let e=null;const m=/\[[\s\S]*\]/.exec(raw.slice(k));try{e=JSON.parse(m[0])}catch{}
+      const was=(S.orders||[])[0],bad=e?runOrders(e,text,p):['əmr tam yazılmadı, bir də de'],o=(S.orders||[])[0];if(o&&o!==was)l.did=o.items.map(i=>i.text).join('. ');if(bad.length)say(who,`Bir məsələ alınmadı: ${bad.join('. ')}.`)}}
+    if(!l.segs.length)say(who,'Sizi eşitdim. Bir az dəqiqləşdirərsiniz?');changed();console.log('cavab',Date.now()-t0,'ms')})()
+   .catch(e=>{if(!(e instanceof Fail))console.error('live',e);if(!l.segs.length)l.err=e instanceof Fail?e.message:'Cavab alınmadı'}).finally(()=>{l.done=true;wake()});
+  return liveNext(l.id,0)}
+export async function liveNext(id,i){const l=LIVE.get(String(id));if(!l||!Number.isInteger(i)||i<0||i>40)throw new Fail('Bu danışıq bitib');const end=Date.now()+50_000;
+  while(!(l.segs[i]?.ready||l.done&&!l.segs[i])&&Date.now()<end)await new Promise(r=>{const t=setTimeout(r,5000);l.wait.add(()=>{clearTimeout(t);r()})});
+  if(l.err)throw new Fail(l.err);const g=l.segs[i],last=l.done&&i>=l.segs.length-1;return{id:l.id,seg:g?.ready?{who:g.who,text:g.text,audio:g.audio,type:g.type,err:g.err||''}:null,done:last,did:last?l.did:''}}
 export const acts={
   // Bütün komanda ilə zəng: bir sorğuda kimin danışacağı və nə deyəcəyi qayıdır
   async groupTalk(d){const p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns),team=S.agents.slice(0,12),c=ceo();

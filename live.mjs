@@ -1,12 +1,13 @@
 // Canlı zəng: Soniox nitqi mətnə çevirir, Anam agentin üzünü göstərir. Əsas açarlar serverdən çıxmır,
 // telefon yalnız qısamüddətli açar alır. Açar yoxdursa və ya xəta olsa, zəng əvvəlki kimi (telefonun eşitməsi, avatarsız) davam edir.
 import { Fail } from "./ai.mjs";
+const EL = () => process.env.ELEVENLABS_API_KEY || "";
 const SX = () => process.env.SONIOX_API_KEY || "", AN = () => process.env.ANAM_API_KEY || "";
 const MODEL = () => process.env.SONIOX_MODEL || "stt-rt-v6";
 // Avatar dəqiqə ilə ödənilir: unudulmuş zəng bu müddətdən sonra özü bağlanır (1-30 dəqiqə)
 const maxSecs = () => Math.min(1800, Math.max(60, Number(process.env.AVATAR_MAX_SECONDS) || 600));
 const err = { stt: "", avatar: "" };
-export const liveState = () => ({ stt: { on: !!SX(), err: SX() ? err.stt : "" }, avatar: { on: !!AN(), err: AN() ? err.avatar : "" } });
+export const liveState = () => ({ stt: { on: !!(SX() || EL()), err: SX() || EL() ? err.stt : "" }, avatar: { on: !!AN(), err: AN() ? err.avatar : "" } });
 
 async function api(kind, url, key, body) {
   const who = kind === "stt" ? "Soniox" : "Anam"; let r;
@@ -19,9 +20,23 @@ async function api(kind, url, key, body) {
   throw new Fail(err[kind]);
 }
 
+// Soniox açarı yoxdursa, eşitməni ElevenLabs görür (Scribe). Telefon birdəfəlik açar alır.
+let deny = 0;
+async function scribe(terms, alt) {
+  if (!EL()) throw new Fail("Serverdə nitq tanıma açarı yoxdur");
+  if (Date.now() < deny) throw new Fail(err.stt);
+  let r; try { r = await fetch("https://api.elevenlabs.io/v1/single-use-token/realtime_scribe", { method: "POST", signal: AbortSignal.timeout(10_000), headers: { "xi-api-key": EL() } }); } catch { throw new Fail("ElevenLabs-a qoşulmaq olmadı"); }
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !d?.token) { console.error("scribe", r.status, JSON.stringify(d || {}).slice(0, 200)); deny = Date.now() + 30_000; const m = JSON.stringify(d || {}); throw new Fail(err.stt = /quota|credit/i.test(m) ? "ElevenLabs krediti bitib" : r.status === 401 || r.status === 403 ? "ElevenLabs açarında Speech to Text icazəsini aç" : `ElevenLabs eşitməsi cavab vermədi (${r.status})`); }
+  err.stt = ""; deny = 0;
+  const q = new URLSearchParams({ model_id: alt ? "scribe_v2_realtime" : process.env.SCRIBE_MODEL || "scribe_v3_live", token: d.token, audio_format: "pcm_16000", language_code: "az", commit_strategy: "vad", vad_silence_threshold_secs: "0.8" });
+  let n = 0; for (const t of [...new Set(terms.filter(Boolean))].slice(0, 45)) { if ((n += t.length) > 900) break; q.append("keyterms", t); }
+  return { kind: "scribe", url: `wss://api.elevenlabs.io/v1/speech-to-text/realtime?${q}` };
+}
+
 // Telefon bu cavabla birbaşa Soniox-a qoşulur. Şirkət və komanda adları lüğət kimi verilir ki, düzgün yazılsın.
-export async function listenKey(terms) {
-  if (!SX()) throw new Fail("Serverdə SONIOX_API_KEY yoxdur");
+export async function listenKey(terms, alt) {
+  if (!SX()) return scribe(terms, alt);
   const d = await api("stt", "https://api.soniox.com/v1/auth/temporary-api-key", SX(), { usage_type: "transcribe_websocket", expires_in_seconds: 120, single_use: true, max_session_duration_seconds: 3600 });
   if (!d.api_key) throw new Fail("Soniox açar vermədi");
   return { url: "wss://stt-rt.soniox.com/transcribe-websocket", key: d.api_key, protocols: ["soniox-api-key", d.api_key], expires: d.expires_at || null,

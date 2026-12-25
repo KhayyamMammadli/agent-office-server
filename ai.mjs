@@ -64,6 +64,33 @@ async function openai(system, prompt) {
   return (d.output || []).flatMap((x) => x.content || []).filter((x) => x.type === "output_text").map((x) => x.text).join("");
 }
 
+// Canlı zəng: mətn yazıldıqca onText-ə gəlir. Haiku 5.5 standart olaraq cavabdan əvvəl düşünür, danışıqda bu söndürülür.
+let noThink = true;
+export async function askLive({ lead, image, system, prompt, max = 700, onText }) {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Fail("Serverdə Claude açarı yoxdur");
+  const model = process.env.CLAUDE_TALK_MODEL || (lead && process.env.CLAUDE_LEAD_MODEL) || process.env.CLAUDE_MODEL || "claude-haiku-5-5";
+  for (let i = 0; ; i++) {
+    let out = "", stop = "";
+    try {
+      const off = noThink && /haiku-5-5/.test(model);
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(45_000), headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model, max_tokens: off ? max : max + 3000, stream: true, ...(off ? { thinking: { type: "disabled" } } : {}), system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt }] }) });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(String(d?.error?.message || r.status)), { status: r.status }); }
+      const dec = new TextDecoder(); let buf = "";
+      for await (const c of r.body) { buf += dec.decode(c, { stream: true }); let k; while ((k = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, k); buf = buf.slice(k + 1); if (!l.startsWith("data:")) continue; let e; try { e = JSON.parse(l.slice(5)); } catch { continue; }
+        if (e.type === "content_block_delta" && e.delta?.type === "text_delta") { out += e.delta.text; onText(e.delta.text); } else if (e.type === "message_delta") stop = e.delta?.stop_reason || stop; else if (e.type === "error") throw Object.assign(new Error(e.error?.message || "stream"), { status: 529 }); } }
+      if (out.trim()) return { text: out, cut: stop === "max_tokens" }; throw new Error("boş cavab");
+    } catch (e) {
+      console.error("ai live", e.status || e.name, String(e.message).slice(0, 200));
+      if (out) return { text: out, cut: true }; // başlanmış cavab təkrar oxunmasın
+      if (e.status === 400 && /thinking/i.test(e.message) && noThink) { noThink = false; continue; }
+      if (/credit|balance|quota|billing/i.test(e.message)) throw new Fail("Claude hesabının krediti bitib. Balansı artır və yenidən cəhd et.");
+      if ([401, 403].includes(e.status)) throw new Fail("Claude açarı etibarsızdır. Render-də yenilə.");
+      if (i >= 1 || [400, 404, 413].includes(e.status)) throw new Fail("Claude hazırda cavab vermir. Bir az sonra yenidən cəhd et."); await sleep(500);
+    }
+  }
+}
+
 export async function ask({ brain, lead, web, noWeb, image, system, prompt, onCall, onSearch }) {
   const has = providers();
   const order = [brain === "openai" ? "openai" : "claude", brain === "openai" ? "claude" : "openai"].filter((k) => has[k]);
