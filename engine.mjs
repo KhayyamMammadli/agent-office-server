@@ -10,15 +10,17 @@ import{KINDS,api,check,why,target,SECRET_PATH,renderList,renderDeploy,renderLate
 import{repos,work,publish,git,ci,Stopped}from"./builder.mjs";
 const uid=()=>randomUUID().slice(0,13);
 const DEPTS=['rehber','biznes','dizayn','kod','keyfiyyet','marketinq','diger'];
+// Şirkət yalnız rəhbərliklə başlayır. Qalan əməkdaşları CTO founderin təsdiqindən sonra işə götürür.
 const TEAM=[
- ['Kamran','CEO','rehber','İclası yekunlaşdırır, işi bölür, founderə hesabat verir.'],
- ['Leyla','Biznes analitik','biznes','Bazarı, müştərini, gəlir modelini və riski qiymətləndirir.'],
- ['Aysu','Məhsul dizayneri','dizayn','İstifadəçi axınını, ekranları və dizayn qaydalarını hazırlayır.'],
- ['Tural','Proqram mühəndisi','kod','Texniki həlli, məlumat strukturunu və kodu yazır.'],
- ['Nigar','Keyfiyyətə nəzarət','keyfiyyet','Zəif yerləri tapır, hər işi təhvildən əvvəl yoxlayır.'],
- ['Rəşad','Marketinq meneceri','marketinq','Mövqeləndirmə, mətn və tanıtım planı hazırlayır.']];
+ ['Kamran','CEO','rehber','Layihənin məqsədini və sərhədini dəqiqləşdirir, işi bölür, founderə hesabat verir.'],
+ ['Orxan','CTO','rehber','Texniki həlli seçir, layihəyə lazım olan komandanı qurur və işin gedişinə cavabdehdir.','cto']];
+const mk=([name,role,dept,brief,post])=>({id:uid(),name,role,dept,brief,brain:'claude',sex:guessSex(name),...(post?{post}:{})});
+// Əvvəlki versiyada hazır gələn əməkdaşlar: founder istəmədi, işi bitən kimi keçmişə keçir
+const OLD=[['Leyla','Biznes analitik'],['Aysu','Məhsul dizayneri'],['Tural','Proqram mühəndisi'],['Nigar','Keyfiyyətə nəzarət'],['Rəşad','Marketinq meneceri']];
+const SPARE={q:['Leyla','Aysu','Nigar','Günel','Sevinc','Aytən','Lalə','Nərmin','Könül','Fidan','Aygün','Səbinə'],k:['Tural','Rəşad','Elvin','Murad','Samir','Fərid','Anar','Emin','Vüqar','Ramil','Cavid','Tahir']};
+const freeName=(name,sex)=>{const used=x=>S.agents.some(a=>a.name.toLowerCase()===String(x).toLowerCase());return name&&!used(name)?name:SPARE[sex==='q'?'q':'k'].find(x=>!used(x))||(name||'Agent')+' '+(S.agents.length+1)};
 
-const fresh=()=>({v:1,co:'',founder:'',agents:TEAM.map(([name,role,dept,brief])=>({id:uid(),name,role,dept,brief,brain:'claude',sex:guessSex(name)})),projects:[],direct:[],log:[],calls:0});
+const fresh=()=>({v:1,co:'',founder:'',lead2:1,agents:TEAM.map(mk),past:[],projects:[],direct:[],log:[],calls:0});
 let S=fresh(), store=null, rev=0, timer=null, saving=null, dirty=false;
 const boot=uid(), running=new Set(), waiters=new Set();
 export { Fail };
@@ -26,7 +28,7 @@ export const tag=()=>boot+'.'+rev;
 export const isBusy=()=>running.size>0;
 
 /* ---------- Saxlama ---------- */
-export async function start(st){store=st;const d=await store.load();S=d&&d.v===1?d:fresh();for(const a of S.agents)a.sex||=guessSex(a.name);resume()}
+export async function start(st){store=st;const d=await store.load();S=d&&d.v===1?d:fresh();for(const a of S.agents)a.sex||=guessSex(a.name);leadership();resume()}
 export async function flush(){clearTimeout(timer);timer=null;if(saving)await saving;if(!dirty)return;dirty=false;
   saving=store.save(S).catch(e=>{dirty=true;console.error('save',e.message)}).finally(()=>{saving=null});await saving;if(dirty&&!timer)timer=setTimeout(flush,5000)}
 function changed(){rev++;dirty=true;if(!timer)timer=setTimeout(flush,500);for(const w of waiters)w();waiters.clear()}
@@ -48,7 +50,15 @@ export const knownDevice=h=>(S.devices||[]).some(d=>d.h===h);
 export async function pair(h){if(knownDevice(h))return true;if((S.devices||[]).length||(S.co&&!S.open))return false;S.devices=[{h,at:Date.now()}];delete S.open;log('Telefon ofisə bağlandı');changed();await flush();return true}
 export async function unpair(h){S.devices=(S.devices||[]).filter(d=>d.h!==h);if(!S.devices.length)S.open=true;changed();await flush()}
 const agent=id=>S.agents.find(a=>a.id===id);
-const ceo=()=>S.agents.find(a=>a.dept==='rehber')||S.agents[0];
+const ceo=()=>S.agents.find(a=>a.dept==='rehber'&&a.post!=='cto')||S.agents[0];
+const cto=()=>S.agents.find(a=>a.post==='cto');
+const leads=()=>[ceo(),cto()].filter(Boolean),isLead=a=>leads().includes(a);
+const past=id=>(S.past||[]).find(a=>a.id===id);
+function retire(a){S.agents=S.agents.filter(x=>x!==a);const{old,...k}=a;S.past=[k,...(S.past||[])].slice(0,60);S.rules=(S.rules||[]).filter(r=>r.who!==a.id)}
+function leadership(){if(S.lead2)return;S.lead2=1;S.past||=[];for(const a of S.agents)if(OLD.some(([n,r])=>a.name===n&&a.role===r))a.old=1;
+  if(!cto()){const c=mk(TEAM[1]);c.name=freeName(c.name,'k');S.agents.splice(1,0,c)}sweep();changed()}
+// Yarımçıq işi olan köhnə əməkdaş qalır, işi bitəndə komandadan çıxır
+function sweep(){for(const a of S.agents.filter(a=>a.old)){const on=S.projects.some(p=>!['done','rejected','final'].includes(p.stage)&&((p.queue||[]).includes(a.id)||(p.tasks||[]).some(t=>t.who===a.id&&t.st!=='done'))||(p.builds||[]).some(b=>b.who===a.id&&b.st==='work'))||S.direct.some(t=>t.who===a.id&&t.st==='work')||activity().some(x=>x.who===a.id);if(!on)retire(a)}}
 const project=id=>S.projects.find(p=>p.id===id);
 function log(text,pid){S.log.unshift({t:Date.now(),text,pid});S.log.length=Math.min(S.log.length,200)}
 const clip=(s,n)=>{s=String(s||'');return s.length>n?s.slice(0,n)+'…':s};
@@ -75,8 +85,10 @@ const minutesText=p=>p.minutes.map(m=>m.who==='founder'?`${S.founder} (Founder):
 const ord=n=>n+'-'+(['cu','ci','ci','cü','cü','ci','cı','ci','ci','cu'][n%10]);
 const round=p=>p.round||1;
 const doneText=p=>{const d=p.tasks.filter(t=>t.st==='done');return d.length?`\n\nARTIQ HAZIR OLAN İŞLƏR:\n${d.map(t=>`${t.n}. ${t.title} (${nameOf(t.who)}): ${clip(t.out,500)}`).join('\n')}`:''};
-function speakers(){const one=d=>S.agents.find(a=>a.dept===d);
-  const main=['biznes','dizayn','kod','marketinq','diger'].map(one).filter(Boolean).slice(0,4);const c=one('keyfiyyet');return c?[...main,c]:main}
+const crew=p=>p.team?p.team.map(agent).filter(a=>a&&!isLead(a)):S.agents.filter(a=>!isLead(a));
+function speakers(p){const all=crew(p),pick=p.team?all:DEPTS.map(d=>all.find(a=>a.dept===d)).filter(Boolean),c=pick.find(a=>a.dept==='keyfiyyet'),l=pick.filter(a=>a!==c).slice(0,5);
+  if(c)l.push(c);if((p.team||!l.length)&&cto())l.unshift(cto());return l.length?l:[ceo()]}
+const checker=(p,a)=>crew(p).find(x=>x.dept==='keyfiyyet'&&x.id!==a.id)||leads().reverse().find(x=>x.id!==a.id)||null;
 const live=(o,who,text)=>{o.live=who?{who,text,since:Date.now()}:null;changed()};
 const gone=p=>!S.projects.includes(p)||p.paused;
 
@@ -85,13 +97,20 @@ async function run(p){
   try{
     while(!gone(p)){
       if(p.stage==='read'){live(p,ceo().id,p.link?'Mənbəni oxuyur':'Layihəni qəbul edir');Object.assign(p,await source(p));if(gone(p))break;
-        p.stage='meet';p.queue=speakers().map(a=>a.id);log(`${p.name}: iclas başladı`,p.id)}
+        if(p.council){p.stage='lead';p.queue=leads().map(a=>a.id);log(`${p.name}: rəhbərlik layihəni təhlil edir`,p.id)}else{p.stage='meet';p.queue=speakers(p).map(a=>a.id);log(`${p.name}: iclas başladı`,p.id)}}
+      else if(p.stage==='lead'){
+        const a=agent(p.queue[0]);if(p.queue.length&&!a){p.queue.shift();continue}
+        if(a){live(p,a.id,'Layihəni təhlil edir');const heard=p.minutes.some(m=>m.who==='founder'),c=a.post==='cto';
+          const t=await ai(a,p.name,`${RULES(1)}\n\n${brief(p)}\n\nMÜZAKİRƏNİN PROTOKOLU:\n${minutesText(p)||'Hələ çıxış yoxdur.'}${doneText(p)}\n\nSən ${a.name}, ${a.role}. Layihəni founder ${S.founder} ilə rəhbərlikdə müzakirə edirsən, komanda hələ yığılmayıb və iş başlamayıb. ${heard?'Founderin son sözünə birbaşa cavab ver, təklif etdiyin yolu ona görə dəqiqləşdir. Razı deyilsənsə, səbəbini açıq de.':c?'Texniki tərəfi qiymətləndir: necə qurmaq olar, nə çətindir, nədən başlamaq lazımdır.':'Məqsədi, ilk versiyanın sərhədini və əsas riski qiymətləndir.'} CEO və ya CTO artıq danışıbsa, təkrarlama, əlavə et və ya etiraz et. Sonda founderə yalnız qərara təsir edən ən vacib 1-2 sualı ver, sualın yoxdursa vermə. Ən çox 130 söz, başlıqsız, danışıq tonunda.`,p,3);
+          if(!S.projects.includes(p))break;p.queue.shift();p.minutes.push({who:a.id,name:a.name,role:a.role,text:t,at:Date.now(),r:round(p)});live(p,null)}
+        else{p.stage='talk';p.at=Date.now();log(`${p.name}: rəhbərlik fikrini gözləyir`,p.id)}}
+      else if(p.stage==='staffing'){await makeStaff(p);if(!S.projects.includes(p))break}
       else if(p.stage==='meet'){
         const a=agent(p.queue[0]);
         if(p.queue.length&&!a){p.queue.shift();continue}
         if(a){live(p,a.id,'İclasda çıxış hazırlayır');
           const critic=a.dept==='keyfiyyet';
-          const t=await ai(a,p.name,`${RULES(1)}\n\n${brief(p)}\n\nİCLASIN PROTOKOLU:\n${minutesText(p)||'Hələ çıxış yoxdur.'}${round(p)>1?doneText(p):''}\n\nSən ${a.name}, ${a.role}. ${round(p)>1?`Bu, ${ord(round(p))} iclasdır: founder fikrini bildirib. Onun son sözünə birbaşa cavab ver, mövqeyin dəyişirsə açıq de, razı deyilsənsə səbəbini de. `:''}İclasda çıxış et. ${critic?'Vəzifən razılaşmaq deyil: ən zəif 2-3 yeri tap, kimin fikrinə niyə etiraz etdiyini de və həll təklif et.':'Öz sahənin mövqeyini de. Əvvəlki çıxışlarla razı deyilsənsə, ad çəkib açıq de. Təkrarlama.'} Ən çox 130 söz, başlıqsız, danışıq tonunda. Yoxladığın saytların adını və gördüyün konkret faktı de.`,p,3);
+          const t=await ai(a,p.name,`${RULES(1)}\n\n${brief(p)}\n\nİCLASIN PROTOKOLU:\n${minutesText(p)||'Hələ çıxış yoxdur.'}${round(p)>1?doneText(p):''}\n\nSən ${a.name}, ${a.role}. ${p.auto?`Komandanı founder təsdiqləyib, iclası rəhbərlik aparır və qərarı özünüz verirsiniz. `:''}${round(p)>1&&p.minutes.some(m=>m.who==='founder'&&m.r===round(p))?`Bu, ${ord(round(p))} iclasdır: founder fikrini bildirib. Onun son sözünə birbaşa cavab ver, mövqeyin dəyişirsə açıq de, razı deyilsənsə səbəbini de. `:''}İclasda çıxış et. ${critic?'Vəzifən razılaşmaq deyil: ən zəif 2-3 yeri tap, kimin fikrinə niyə etiraz etdiyini de və həll təklif et.':'Öz sahənin mövqeyini de. Əvvəlki çıxışlarla razı deyilsənsə, ad çəkib açıq de. Təkrarlama.'} Ən çox 130 söz, başlıqsız, danışıq tonunda. Yoxladığın saytların adını və gördüyün konkret faktı de.`,p,3);
           if(!S.projects.includes(p))break;
           p.queue.shift();p.minutes.push({who:a.id,name:a.name,role:a.role,text:t,at:Date.now(),r:round(p)});live(p,null)}
         else{await makePlan(p);if(!S.projects.includes(p))break}}
@@ -109,14 +128,23 @@ async function run(p){
       else break}
   }catch(e){if(S.projects.includes(p)){p.err=e instanceof Fail?e.message:'Gözlənilməz xəta baş verdi. Yenidən cəhd et.';log(`${p.name}: iş dayandı`,p.id);}
     if(!(e instanceof Fail))console.error('run',e)}
-  finally{running.delete(p.id);p.live=null;(p.tasks||[]).forEach(t=>{t.live=null;if(t.st!=='done'&&t.st!=='ask')t.st='wait'});changed()}}
+  finally{running.delete(p.id);p.live=null;setImmediate(()=>{sweep();changed()});(p.tasks||[]).forEach(t=>{t.live=null;if(t.st!=='done'&&t.st!=='ask')t.st='wait'});changed()}}
 
 // Tapşırıqların nömrəsi sıradakı yeridir; silinən işlərə istinadlar da təmizlənir
 function reindex(list){const m=new Map(list.map((t,i)=>[t.n,i+1]));for(const t of list)t.after=(t.after||[]).map(n=>m.get(n)).filter(Boolean);list.forEach((t,i)=>{t.n=i+1});return list}
+// CTO müzakirəyə əsasən kimlərin lazım olduğunu təklif edir. Heç kim founderin təsdiqi olmadan işə götürülmür.
+async function makeStaff(p){const c=cto()||ceo(),b=ceo(),have=S.agents.filter(a=>!isLead(a)&&!a.old);live(p,c.id,'Komanda təklifini hazırlayır');
+  const d=await aiJson(c,p.name,`${RULES()}\n\n${brief(p)}\n\nMÜZAKİRƏNİN PROTOKOLU:\n${minutesText(p)}\n\nŞİRKƏTDƏ ARTIQ OLAN ƏMƏKDAŞLAR: ${have.map(a=>`${a.name} (${a.role}: ${a.brief})`).join('; ')||'yoxdur, yalnız CEO və CTO var'}.${p.offer?`\n\nƏVVƏLKİ TƏKLİF: ${p.offer.list.map(x=>x.name+', '+x.role).join('; ')}`:''}${p.fix?`\nFOUNDERİN QEYDİ (mütləq yerinə yetir): ${p.fix}`:''}\n\nSən ${c.name}, ${c.role}. CEO ${b.name} ilə birlikdə founderə de: bu layihəni həyata keçirmək üçün hansı əməkdaşlar lazımdır? Yalnız həqiqətən lazım olanları yaz, 2-6 nəfər. Əməkdaşlar AI agentdir: mətn, analiz, dizayn təsviri və kod hazırlayır, zəng və görüş etmir. Uyğun əməkdaş artıq varsa, yenisini açma, "movcud" sahəsinə adını yaz. Founder müzakirədə kimisə istəyib və ya istəməyibsə, ona əməl et. YALNIZ JSON:\n{"xulase":"niyə məhz bu komanda, 1-2 cümlə","emekdaslar":[{"ad":"Azərbaycan adı","vezife":"","sobe":"biznes|dizayn|kod|keyfiyyet|marketinq|diger","mesuliyyet":"nəyə cavabdehdir, 1-2 cümlə","niye":"bu layihədə niyə lazımdır, 1 cümlə","cins":"q|k","movcud":""}]}`,p,x=>Array.isArray(x.emekdaslar)&&x.emekdaslar.some(e=>e&&e.vezife));
+  if(!S.projects.includes(p))return;const names=new Set(S.agents.map(a=>a.name.toLowerCase())),used=new Set(),list=[];
+  for(const e of d.emekdaslar.filter(e=>e&&e.vezife).slice(0,8)){const old=String(e.movcud||'').trim(),x=old&&have.find(a=>old.toLowerCase().includes(a.name.toLowerCase())&&!used.has(a.id));
+    if(x){used.add(x.id);list.push({id:uid(),who:x.id,name:x.name,role:x.role,dept:x.dept,brief:x.brief,sex:x.sex,why:clip(e.niye,240)});continue}
+    let name=clip(String(e.ad||'').trim(),28);const sex=['q','k'].includes(e.cins)?e.cins:guessSex(name);if(!name||names.has(name.toLowerCase()))name=SPARE[sex].find(n=>!names.has(n.toLowerCase()))||name+' '+(list.length+2);names.add(name.toLowerCase());
+    list.push({id:uid(),name,role:clip(String(e.vezife).trim(),48),dept:DEPTS.includes(e.sobe)&&e.sobe!=='rehber'?e.sobe:'diger',brief:clip(String(e.mesuliyyet||e.vezife),380),sex,why:clip(e.niye,240)})}
+  p.offer={by:c.id,why:clip(d.xulase,600),list};p.fix='';p.stage='staff';p.at=Date.now();log(`${p.name}: ${c.name} komanda təklif edir`,p.id)}
 const cleanQs=q=>(Array.isArray(q)?q:[]).filter(x=>x&&String(x.sual||'').trim()).slice(0,6).map(x=>{const v=(Array.isArray(x.variantlar)?x.variantlar:[]).map(o=>clip(String(o).trim(),70)).filter(Boolean).slice(0,6);return{q:clip(String(x.sual).trim(),300),o:v.length>1?v:['Bəli','Xeyr','Bilmirəm']}});
 async function makePlan(p){const titles=(p.tasks||[]).map(t=>t.title);const c=ceo();live(p,c.id,'İclası yekunlaşdırır, işi bölür');
-  p.tasks=reindex(p.tasks.filter(t=>t.st==='done'));const keep=p.tasks;const team=S.agents.filter(a=>a.id!==c.id);const pool=team.length?team:[c];
-  const d=await aiJson(c,p.name,`${RULES()}\n\n${brief(p)}\n\nİCLASIN PROTOKOLU:\n${minutesText(p)}${doneText(p)}\n\nKOMANDA: ${pool.map(a=>`${a.name} (${a.role})`).join(', ')}.${p.fix?`\n\nƏVVƏLKİ PLAN: ${JSON.stringify({xulase:p.plan&&p.plan.xulase,tapsiriqlar:titles})}\nFOUNDERİN DÜZƏLİŞİ (mütləq yerinə yetir): ${p.fix}`:''}\n\nSən ${c.name}, CEO. Yekun qərar ver və işi böl: 3-5 tapşırıq. Hər tapşırıq agentin özünün mətnlə hazırlayıb təhvil verə biləcəyi iş olmalıdır: analiz, plan, spesifikasiya, ekran təsviri, mətn, kod. Agentlər vebdə axtara və açıq saytları oxuya bilir, ona görə rəqib və bazar araşdırması da onların işidir, founderə tapşırma. Zəng, görüş, real satış, deploy və ya real istifadəçi tələb edən iş vermə. Founderə sual vermək tapşırıq deyil: plana həqiqətən təsir edən sualın varsa, onu "suallar" sahəsinə qısa və seçimli yaz, yoxdursa boş saxla. YALNIZ bu quruluşda JSON qaytar:\n{"xulase":"qərar və səbəbi, 2-3 cümlə","riskler":["ən çox 3 qısa risk"],"tapsiriqlar":[{"ad":"qısa ad","kim":"komandadan bir ad","ne":"nə hazırlanmalıdır, 1-2 cümlə","meyar":"hazırdır meyarı","sonra":[]}],"suallar":[{"sual":"qısa sual","variantlar":["Bəli","Xeyr","Bilmirəm"]}]}\n"sonra": bundan əvvəl bitməli tapşırıqların nömrələri. ${keep.length?`Hazır işlərin nömrələri 1-${keep.length}-dir, onları təkrar vermə, amma "sonra" sahəsində göstərə bilərsən. Yeni tapşırıqların nömrəsi ${keep.length+1}-dən başlayır.`:'Nömrələr 1-dən başlayır.'} Ən çox 5 sual.`,p,
+  p.tasks=reindex(p.tasks.filter(t=>t.st==='done'));const keep=p.tasks;const team=[cto(),...crew(p)].filter(a=>a&&a.id!==c.id);const pool=team.length?team:[c];
+  const d=await aiJson(c,p.name,`${RULES()}\n\n${brief(p)}\n\nİCLASIN PROTOKOLU:\n${minutesText(p)}${doneText(p)}\n\nKOMANDA: ${pool.map(a=>`${a.name} (${a.role})`).join(', ')}.${p.fix?`\n\nƏVVƏLKİ PLAN: ${JSON.stringify({xulase:p.plan&&p.plan.xulase,tapsiriqlar:titles})}\nFOUNDERİN DÜZƏLİŞİ (mütləq yerinə yetir): ${p.fix}`:''}\n\nSən ${c.name}, CEO. Yekun qərar ver və işi böl: 3-5 tapşırıq. Hər tapşırıq agentin özünün mətnlə hazırlayıb təhvil verə biləcəyi iş olmalıdır: analiz, plan, spesifikasiya, ekran təsviri, mətn, kod. Agentlər vebdə axtara və açıq saytları oxuya bilir, ona görə rəqib və bazar araşdırması da onların işidir, founderə tapşırma. Zəng, görüş, real satış, deploy və ya real istifadəçi tələb edən iş vermə. Founderə sual vermək tapşırıq deyil: plana həqiqətən təsir edən sualın varsa, onu "suallar" sahəsinə qısa və seçimli yaz, yoxdursa boş saxla. YALNIZ bu quruluşda JSON qaytar:\n{"xulase":"qərar və səbəbi, 2-3 cümlə","riskler":["ən çox 3 qısa risk"],"tapsiriqlar":[{"ad":"qısa ad","kim":"komandadan bir ad","ne":"nə hazırlanmalıdır, 1-2 cümlə","meyar":"hazırdır meyarı","sonra":[]}],"suallar":[{"sual":"qısa sual","variantlar":["Bəli","Xeyr","Bilmirəm"]}]}\n"sonra": bundan əvvəl bitməli tapşırıqların nömrələri. ${keep.length?`Hazır işlərin nömrələri 1-${keep.length}-dir, onları təkrar vermə, amma "sonra" sahəsində göstərə bilərsən. Yeni tapşırıqların nömrəsi ${keep.length+1}-dən başlayır.`:'Nömrələr 1-dən başlayır.'} Ən çox 5 sual.${p.auto?` Founder bu planı ayrıca təsdiqləmir, işi sən və CTO aparırsınız: "suallar" boş qalsın, qərarı özünüz verin.`:''}${pool.length>1&&cto()?` ${cto().name} rəhbərdir: ona yalnız texniki memarlıq işini ver, qalanını əməkdaşlara böl.`:''}`,p,
     d=>Array.isArray(d.tapsiriqlar)&&d.tapsiriqlar.length>0&&typeof d.xulase==='string');
   if(!S.projects.includes(p))return;
   p.plan={xulase:d.xulase,riskler:(Array.isArray(d.riskler)?d.riskler:[]).slice(0,3).map(String)};
@@ -124,20 +152,20 @@ async function makePlan(p){const titles=(p.tasks||[]).map(t=>t.title);const c=ce
   p.tasks=[...keep,...d.tapsiriqlar.slice(0,6).map((t,j)=>{const i=keep.length+j;const k=String(t.kim||'').toLowerCase();
     const a=pool.find(a=>k.includes(a.name.toLowerCase()))||pool.find(a=>k&&a.role.toLowerCase().includes(k))||pool[i%pool.length];
     return{id:uid(),n:i+1,title:clip(t.ad||'Tapşırıq '+(i+1),90),who:a.id,what:String(t.ne||''),crit:String(t.meyar||''),after:(Array.isArray(t.sonra)?t.sonra:[]).map(Number).filter(n=>n>0&&n<=i),st:'wait',out:''}})];
-  p.fix='';p.stage='plan';p.at=Date.now();log(`${p.name}: plan qərarını gözləyir`,p.id);}
+  p.fix='';p.at=Date.now();if(p.auto){p.qs=[];p.live=null;p.stage='work';log(`${p.name}: rəhbərlik işi böldü, komanda başladı`,p.id)}else{p.stage='plan';log(`${p.name}: plan qərarını gözləyir`,p.id)}}
 
-const nameOf=id=>(agent(id)||ceo()).name;
+const nameOf=id=>(agent(id)||past(id)||ceo()).name;
 async function doTask(p,t){
-  const a=agent(t.who)||ceo();t.who=a.id;
+  const a=agent(t.who)||cto()||ceo();t.who=a.id;
   const prev=t.after.map(n=>p.tasks[n-1]).filter(x=>x&&x.out).map(x=>`### ${x.title} (${nameOf(x.who)})\n${clip(x.out,2200)}`).join('\n\n');
   const base=`${RULES(1)}\n\n${brief(p)}\n\nTƏSDİQLƏNMİŞ QƏRAR: ${p.plan?p.plan.xulase:'yoxdur'}${t.own?`\n\nİCLASIN PROTOKOLU:\n${minutesText(p).slice(-7000)}\n\nBu işi founder birbaşa sənə verib.`:''}${prev?`\n\nKOMANDADAN GƏLƏN MATERİAL:\n${prev}`:''}\n\nSƏNİN TAPŞIRIĞIN: ${t.title}\n${t.what}${t.crit?`\nHazırdır meyarı: ${t.crit}`:''}`;
   const stop=()=>{if(gone(p))throw new Stop()};
   try{
     t.st='work';live(t,a.id,t.title);
-    if(!t.out||t.redo){t.out=await ai(a,p.name,base+(t.redo?`\n\nƏVVƏLKİ VERSİYA:\n${clip(t.out,3500)}\n\nDÜZƏLİŞ TƏLƏBİ: ${t.redo}`:'')+'\n\nİşin özünü təhvil ver, nə edəcəyini danışma. Markdown istifadə et. Ən çox 450 söz (kod istisna).'+(t.answered?' Founder suallarına cavab verib, yenidən sual vermə: yekun nəticəni hazırla.':' Nəticənin içində founderə sual siyahısı yazma: əmin olmadığını "Fərziyyə:" ilə qeyd edib davam et. Yalnız founderin cavabı olmadan iş mümkün deyilsə, işi yazma və YALNIZ bu JSON-u qaytar (ən çox 5 sual): {"suallar":[{"sual":"qısa sual","variantlar":["Bəli","Xeyr","Bilmirəm"]}]}'),p,6);
-      const jq=t.answered?null:readJson(t.out),qs=jq&&cleanQs(jq.suallar);if(qs&&qs.length){t.out='';t.qs=qs;t.st='ask';t.at=Date.now();log(`${a.name} sənə sual verir: ${t.title}`,p.id);return}
+    if(!t.out||t.redo){t.out=await ai(a,p.name,base+(t.redo?`\n\nƏVVƏLKİ VERSİYA:\n${clip(t.out,3500)}\n\nDÜZƏLİŞ TƏLƏBİ: ${t.redo}`:'')+'\n\nİşin özünü təhvil ver, nə edəcəyini danışma. Markdown istifadə et. Ən çox 450 söz (kod istisna).'+(t.answered?' Suallarına cavab verilib, yenidən sual vermə: yekun nəticəni hazırla.':' Nəticənin içində founderə sual siyahısı yazma: əmin olmadığını "Fərziyyə:" ilə qeyd edib davam et. Yalnız founderin cavabı olmadan iş mümkün deyilsə, işi yazma və YALNIZ bu JSON-u qaytar (ən çox 5 sual): {"suallar":[{"sual":"qısa sual","variantlar":["Bəli","Xeyr","Bilmirəm"]}]}'),p,6);
+      const jq=t.answered?null:readJson(t.out),qs=jq&&cleanQs(jq.suallar);if(qs&&qs.length){t.out='';if(p.auto&&await settle(p,t,a,qs)){t.st='wait';return}stop();t.qs=qs;t.st='ask';t.at=Date.now();log(`${a.name} sənə sual verir: ${t.title}`,p.id);return}
       t.redo='';stop()}
-    const q=S.agents.find(x=>x.dept==='keyfiyyet'&&x.id!==a.id)||(ceo().id!==a.id?ceo():null);
+    const q=checker(p,a);
     if(q&&!t.checked){
       t.st='check';live(t,q.id,'Yoxlayır: '+t.title);
       const v=readJson(await ai(q,p.name,`${RULES()}\n\nLayihə: ${p.name}. Tapşırıq: ${t.title}. ${t.what}\nHazırdır meyarı: ${t.crit}\n\n${a.name} BUNU TƏHVİL VERDİ:\n${clip(t.out,6500)}\n\nİşi yoxla: meyara uyğundurmu, uydurma fakt və ya ciddi boşluq varmı? Xırda üslub məsələsinə görə qaytarma. YALNIZ JSON: {"qebul":true,"qeyd":"bir cümlə rəy və ya konkret düzəliş tələbi"}`,p));
@@ -149,6 +177,10 @@ async function doTask(p,t){
   }catch(e){if(!(e instanceof Stop))throw e}
   finally{live(t,null)}}
 class Stop extends Error{}
+// Əməkdaşın sualına əvvəlcə rəhbərlik cavab verir. Yalnız founderin bildiyi məlumat ona çatdırılır.
+async function settle(p,t,a,qs){const b=(['kod','dizayn','keyfiyyet'].includes(a.dept)&&cto()?.id!==a.id?cto():null)||ceo();if(!b||b.id===a.id)return false;live(t,b.id,'Əməkdaşın sualına cavab verir');
+  const v=readJson(await ai(b,p.name,`${RULES()}\n\n${brief(p)}\n\nPROTOKOL:\n${minutesText(p).slice(-9000)}\n\nQƏRAR: ${p.plan?p.plan.xulase:'yoxdur'}\n\n${a.name} (${a.role}) "${t.title}" işində sual verir:\n${qs.map(q=>`- ${q.q} (${q.o.join(' / ')})`).join('\n')}\n\nSən ${b.name}, ${b.role}. Sualları protokola və öz peşəkar qərarına əsasən cavabla. Pul xərcləmək, hesab məlumatı və ya founderin şəxsi seçimi lazımdırsa, uydurma, "founder" true olsun. YALNIZ JSON: {"founder":false,"cavab":"hər suala qısa və konkret cavab"}`,p));
+  if(!v||v.founder||!String(v.cavab||'').trim())return false;const text=clip(v.cavab,1800);t.redo='RƏHBƏRLİYİN CAVABI:\n'+text+'\n\nBu cavaba əsasən yekun nəticəni hazırla.';t.answers=text;t.answeredBy=b.id;t.answered=true;t.qs=[];log(`${b.name} ${a.name} adlı əməkdaşın sualına cavab verdi: ${t.title}`,p.id);return true}
 
 /* ---------- Birbaşa tapşırıq ---------- */
 async function runDirect(t){
@@ -174,17 +206,18 @@ const projByName=n=>{n=String(n||'').toLowerCase().trim();return n?S.projects.fi
 function runOrders(list,text,p){const items=[],bad=[],id=uid();
   const task=(a,what,pr)=>{const t=newDirect(a,str(what,3000,'Tapşırıq'),{order:id,...(pr?{pid:pr.id}:{})});items.push({k:'task',who:a.id,task:t.id,text:`${a.name} iş aldı: ${t.title}`})};
   for(const e of (Array.isArray(list)?list:[]).slice(0,10))try{const k=String(e&&e.nov||'');
-    if(k==='agent'){if(S.agents.length>=30)throw new Fail('Komanda doludur (30 agent)');const a={id:uid(),...agentData({name:clip(String(e.ad||'').trim(),29),role:clip(String(e.vezife||'').trim(),49),brief:clip(String(e.mesuliyyet||''),390),dept:e.sobe,sex:e.cins})};S.agents.push(a);log(`${a.name} işə götürüldü: ${a.role}`);items.push({k:'agent',who:a.id,text:`Yeni agent: ${a.name}, ${a.role}`});if(String(e.tapsiriq||'').trim())task(a,e.tapsiriq,projByName(e.layihe)||p)}
+    if(k==='agent'){if(S.agents.length>=30)throw new Fail('Komanda doludur (30 agent)');const a={id:uid(),...agentData({name:clip(String(e.ad||'').trim(),29),role:clip(String(e.vezife||'').trim(),49),brief:clip(String(e.mesuliyyet||''),390),dept:e.sobe,sex:e.cins})};S.agents.push(a);const tp=projByName(e.layihe)||p;if(tp?.team)tp.team.push(a.id);log(`${a.name} işə götürüldü: ${a.role}`);items.push({k:'agent',who:a.id,text:`Yeni agent: ${a.name}, ${a.role}`});if(String(e.tapsiriq||'').trim())task(a,e.tapsiriq,projByName(e.layihe)||p)}
     else if(k==='tapsiriq'){const a=byName(e.kim);if(!a)throw new Fail(`Komandada ${e.kim||'belə əməkdaş'} tapılmadı`);task(a,e.ne,projByName(e.layihe)||p)}
-    else if(k==='kod'){const pr=projByName(e.layihe)||p||(S.projects.filter(x=>x.dev?.repo).length===1?S.projects.find(x=>x.dev?.repo):null);if(!pr)throw new Fail('Kod işinin hansı layihəyə aid olduğu bilinmir');const a=byName(e.kim)||S.agents.find(x=>x.dept==='kod')||ceo(),b=newBuild(pr,a,str(e.ne,3000,'Tapşırıq'),{order:id});items.push({k:'code',who:a.id,project:pr.id,build:b.id,text:`${a.name} kod yazır: ${b.title}`})}
+    else if(k==='kod'){const pr=projByName(e.layihe)||p||(S.projects.filter(x=>x.dev?.repo).length===1?S.projects.find(x=>x.dev?.repo):null);if(!pr)throw new Fail('Kod işinin hansı layihəyə aid olduğu bilinmir');const a=byName(e.kim)||crew(pr).find(x=>x.dept==='kod')||cto()||ceo(),b=newBuild(pr,a,str(e.ne,3000,'Tapşırıq'),{order:id});items.push({k:'code',who:a.id,project:pr.id,build:b.id,text:`${a.name} kod yazır: ${b.title}`})}
     else if(k==='telimat'){const all=/^(ham|bütün|komanda)/i.test(String(e.kim||'').trim())||!e.kim,a=all?null:byName(e.kim);if(!all&&!a)throw new Fail(`Komandada ${e.kim} tapılmadı`);const t=str(e.ne,400,'Təlimat');S.rules=[...(S.rules||[]),{id:uid(),who:a?a.id:'',text:t,at:Date.now()}].slice(-40);items.push({k:'rule',who:a?a.id:'',text:`${a?a.name:'Bütün komanda'} üçün təlimat: ${t}`})}
-    else if(k==='layihe'){const name=clip(String(e.ad||'').trim(),59);if(projByName(name)?.name.toLowerCase()===name.toLowerCase())throw new Fail(`${name} layihəsi artıq var`);const pid=acts.newProject({name,brief:clip(String(e.ne||''),2900)});items.push({k:'project',project:pid,text:`Yeni layihə: ${name}, iclas başladı`})}
+    else if(k==='layihe'){const name=clip(String(e.ad||'').trim(),59);if(projByName(name)?.name.toLowerCase()===name.toLowerCase())throw new Fail(`${name} layihəsi artıq var`);const pid=acts.newProject({name,brief:clip(String(e.ne||''),2900)});items.push({k:'project',project:pid,text:`Yeni layihə: ${name}, rəhbərlik təhlilə başladı`})}
+    else if(k==='komanda'){const pr=projByName(e.layihe)||p;if(!pr)throw new Fail('Hansı layihənin komandası olduğu bilinmir');if(/tesdiq|təsdiq/i.test(e.addim)){const n=pr.offer?.list.length;acts.staffOk({id:pr.id});items.push({k:'project',project:pr.id,text:`${pr.name}: ${n} nəfərlik komanda təsdiqləndi, iclas başladı`})}else{acts.staffAsk({id:pr.id,note:clip(e.ne,1900)});items.push({k:'project',project:pr.id,text:`${pr.name}: komanda təklifi hazırlanır`})}}
     else if(k==='plan'){const pr=projByName(e.layihe)||p;if(!pr)throw new Fail('Hansı layihənin planı olduğu bilinmir');acts.approvePlan({id:pr.id});items.push({k:'project',project:pr.id,text:`Plan təsdiqləndi: ${pr.name}`})}
   }catch(x){if(!(x instanceof Fail))throw x;bad.push(x.message)}
   if(items.length){const o={id,at:Date.now(),made:Date.now(),text:clip(text,600),items,st:'open',report:''};S.orders=[o,...(S.orders||[])].slice(0,40);if(!orderTasks(o).length){o.st='done';o.report=`## Nə dəyişdi\n${items.map(i=>'- '+i.text).join('\n')}`}else setImmediate(()=>closeOrder(id))}
   return bad}
-const status=()=>{const w=S.projects.filter(p=>p.stage==='plan'||p.stage==='final');return`KOMANDA:\n${S.agents.map(a=>`${a.name} (${a.role}, ${a.dept})`).join('\n')}
-LAYİHƏLƏR:\n${S.projects.slice(0,10).map(p=>`${p.name}: ${{read:'hazırlıq',meet:'iclas gedir',plan:'plan founderin təsdiqini gözləyir',work:'icra olunur',report:'yekun yazılır',final:'yekun hesabat founderi gözləyir',done:'bitib',rejected:'plan rədd edilib'}[p.stage]}${p.err?', dayanıb: '+p.err:''}${p.dev?.repo?`, repo ${p.dev.repo}`:', repo qoşulmayıb'}${(p.builds||[]).filter(b=>b.st==='review').length?`, təsdiq gözləyən kod: ${p.builds.filter(b=>b.st==='review').map(b=>b.title).join('; ')}`:''}. ${clip(p.plan?p.plan.xulase:p.brief,220)}`).join('\n')||'yoxdur'}${w.length?`\nQƏRAR GÖZLƏYƏN: ${w.map(p=>p.name).join(', ')}`:''}
+const status=()=>{const w=S.projects.filter(p=>['talk','staff','plan','final'].includes(p.stage));return`KOMANDA:\n${S.agents.map(a=>`${a.name} (${a.role}, ${a.dept})`).join('\n')}
+LAYİHƏLƏR:\n${S.projects.slice(0,10).map(p=>`${p.name}: ${{read:'hazırlıq',lead:'CEO və CTO təhlil edir',talk:'CEO və CTO founderlə müzakirə edir, komanda hələ yığılmayıb',staffing:'komanda təklifi hazırlanır',staff:'komanda təklifi founderin təsdiqini gözləyir: '+(p.offer?.list||[]).map(x=>x.name+', '+x.role).join('; '),meet:'iclas gedir',plan:'plan founderin təsdiqini gözləyir',work:'icra olunur',report:'yekun yazılır',final:'yekun hesabat founderi gözləyir',done:'bitib',rejected:'plan rədd edilib'}[p.stage]}${p.err?', dayanıb: '+p.err:''}${p.dev?.repo?`, repo ${p.dev.repo}`:', repo qoşulmayıb'}${(p.builds||[]).filter(b=>b.st==='review').length?`, təsdiq gözləyən kod: ${p.builds.filter(b=>b.st==='review').map(b=>b.title).join('; ')}`:''}. ${clip(p.plan?p.plan.xulase:p.brief,220)}`).join('\n')||'yoxdur'}${w.length?`\nQƏRAR GÖZLƏYƏN: ${w.map(p=>p.name).join(', ')}`:''}
 AYRICA İŞLƏR:\n${S.direct.slice(0,10).map(t=>`${nameOf(t.who)}: ${t.title} (${{work:'işləyir',review:'founderin baxışını gözləyir',done:'hazırdır',error:'dayanıb'}[t.st]})`).join('\n')||'yoxdur'}
 DAİMİ TƏLİMATLAR:\n${(S.rules||[]).map(r=>`${r.who?nameOf(r.who):'Hamı'}: ${r.text}`).join('\n')||'yoxdur'}
 SON ƏMRLƏR VƏ MƏRUZƏLƏR:\n${(S.orders||[]).slice(0,5).map(o=>`[${o.unread?'YENİ MƏRUZƏ, founder hələ eşitməyib':o.st==='open'?'işlənir':'məlumdur'}] ${o.items.map(i=>i.text).join('; ')}${o.st==='done'?`\n${clip(o.report,900)}`:''}`).join('\n\n')||'yoxdur'}`};
@@ -194,8 +227,9 @@ const CEO_TALK=()=>`\nSən şirkəti founderin adından idarə edirsən. Founder
 {"nov":"telimat","kim":"ad və ya hamı","ne":"bundan sonra həmişə əməl olunacaq qayda"}
 {"nov":"kod","layihe":"repo qoşulmuş layihə","kim":"proqramçının adı","ne":"yazılacaq kodun tam təsviri"} (agent repoda kod yazıb pull request açır; sənəd və analiz üçün yox)
 {"nov":"layihe","ad":"","ne":"founderin istədiyi"}
+{"nov":"komanda","layihe":"ad","addim":"teklif|tesdiq","ne":"founderin qeydi, varsa"} (teklif: layihəyə kimlərin lazım olduğunu hazırlat və ya təklifi dəyişdir; tesdiq: founder gözləyən təklifi bütövlükdə qəbul edəndə, bundan sonra komanda iclas edib işə başlayır)
 {"nov":"plan","layihe":"ad"} (gözləyən planı təsdiqləyir)
-Qaydalar: Əmri yalnız founder indi açıq istəyəndə və ya sənin təklifinə "hə" deyəndə yaz. Fikir, sual və fərziyyə əmr deyil. Vacib məlumat çatmırsa və ya söz qarışıqdırsa, "emrler" boş qalsın, bir qısa sual ver. Founder agentin adını deməyibsə, komandada olmayan ad özün seç. Bir əmr bir neçə nəfərə aiddirsə, hərəsinə ayrıca "tapsiriq" yaz. Zəngdə və ya "SON ƏMRLƏR"də artıq icra olunanı təkrarlama. Agenti çıxarmaq, nəyisə silmək, ödəniş etmək, kodu birləşdirmək, bazanı dəyişmək və saytı yayımlamaq səndə yoxdur: founderə bunu app-də özünün etməli olduğunu de. Əmr verəndə "soz"da nə etdiyini de və işlər bitəndə məruzə edəcəyini bildir. Yeni məruzə varsa və founder vəziyyəti soruşursa, əsas nəticəni qısa danış.
+Qaydalar: Layihə müzakirə mərhələsindədirsə, yeni agent yaratma, "komanda" əmrini işlət. Əmri yalnız founder indi açıq istəyəndə və ya sənin təklifinə "hə" deyəndə yaz. Fikir, sual və fərziyyə əmr deyil. Vacib məlumat çatmırsa və ya söz qarışıqdırsa, "emrler" boş qalsın, bir qısa sual ver. Founder agentin adını deməyibsə, komandada olmayan ad özün seç. Bir əmr bir neçə nəfərə aiddirsə, hərəsinə ayrıca "tapsiriq" yaz. Zəngdə və ya "SON ƏMRLƏR"də artıq icra olunanı təkrarlama. Agenti çıxarmaq, nəyisə silmək, ödəniş etmək, kodu birləşdirmək, bazanı dəyişmək və saytı yayımlamaq səndə yoxdur: founderə bunu app-də özünün etməli olduğunu de. Əmr verəndə "soz"da nə etdiyini de və işlər bitəndə məruzə edəcəyini bildir. Yeni məruzə varsa və founder vəziyyəti soruşursa, əsas nəticəni qısa danış.
 YALNIZ JSON qaytar: {"soz":"səslə deyiləcək cavab","emrler":[]}`;
 
 /* ---------- Founderin əmrləri ---------- */
@@ -238,7 +272,7 @@ Sən işləyən repoda real kod yazırsan. Əvvəl layihənin quruluşunu, üslu
       b.title=isNew?res.title:b.title;b.summary=res.summary;b.test=res.test;const m=new Map(b.files.map(f=>[f.path,f]));for(const f of res.files)m.set(f.path,{path:f.path,kind:m.get(f.path)?.kind==='new'&&f.kind==='edit'?'new':f.kind,add:f.add,del:f.del});b.files=[...m.values()];
       b.sql=[...b.sql.filter(x=>x.st==='done'),...(sql.length?sql:b.sql.filter(x=>x.st!=='done'))];b.ops=[...b.ops.filter(x=>x.st==='done'),...(calls.length?calls:b.ops.filter(x=>x.st!=='done'))];sql=[];calls=[];changed()};
     let res=await go(b.fix);if(gone())throw new Stopped();await push(res);b.fix='';
-    const q=S.agents.find(x=>x.dept==='keyfiyyet'&&x.id!==a.id)||(ceo().id!==a.id?ceo():null);b.note='';
+    const q=checker(p,a);b.note='';
     if(q){live(b,q.id,'Kodu yoxlayır');const v=readJson(await ai(q,p.name,`${RULES()}\n\nKOD TAPŞIRIĞI: ${b.what}\n\n${a.name} BU DƏYİŞİKLİYİ ETDİ:\n${clip(res.files.map(f=>`=== ${f.path} (${f.kind==='new'?'yeni':f.kind==='del'?'silinib':'dəyişib'})\n${f.kind==='edit'?`ƏVVƏL:\n${clip(f.before,3500)}\nİNDİ:\n${clip(f.after,7000)}`:clip(f.after,8000)}`).join('\n\n'),32000)}${b.sql.length?`\n\nTƏKLİF OLUNAN SQL:\n${clip(b.sql.map(x=>x.sql).join('\n\n'),6000)}`:''}\n\nKod yoxlaması et: tapşırıq yerinə yetirilibmi, səhv, təhlükəsizlik boşluğu və ya itən funksiya varmı? Xırda üsluba görə qaytarma. YALNIZ JSON: {"qebul":true,"qeyd":"1-2 cümlə rəy və ya konkret düzəliş tələbi"}`,b));
       if(gone())throw new Stopped();b.checker=q.id;b.note=v?clip(v.qeyd,900):'';
       if(v&&v.qebul===false&&b.note){log(`${q.name} kodu düzəlişə qaytardı: ${b.title}`,p.id);step('Yoxlayıcının qeydini düzəldir');res=await go(b.note);if(gone())throw new Stopped();await push(res);b.fixed=true}}
@@ -266,11 +300,11 @@ const HI=/^\s*(salam(lar|ün əleyküm)?|sabahınız xeyir|axşamınız xeyir|xo
 function tidy(t,turns){const f=S.founder.split(' ')[0],nm=new RegExp(`^\\s*${f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(\\s+(bəy|müəllim))?\\s*[,.!]+\\s*`,'i');let x=t;if(turns.some(y=>!y.me)){x=x.replace(HI,'');x=x.replace(nm,'')}x=x.trim();return x?x[0].toLocaleUpperCase('az')+x.slice(1):turns.some(y=>!y.me)?'':t.trim()}
 const plainText=t=>String(t||'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*#_`]/g,'').replace(/\s+/g,' ').trim();
 export async function liveStart(d){
-  const all=d.who==='all',a=all?ceo():G(d.who),boss=!all&&a.id===ceo().id,p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
+  const top=d.who==='lead',all=d.who==='all'||top,a=all?ceo():G(d.who),boss=!all&&isLead(a),p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
   const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
   const l={id:randomUUID(),segs:[],done:false,err:null,did:'',wait:new Set(),at:Date.now()},wake=()=>{for(const f of l.wait)f();l.wait.clear()};
   for(const[k,x]of LIVE)if(Date.now()-x.at>300_000)LIVE.delete(k);LIVE.set(l.id,l);
-  const team=S.agents.slice(0,12);let who=a.id,buf='',first=true,head=true,stop=false;
+  const team=(top?leads():p?.team?[...leads(),...crew(p)]:S.agents).slice(0,12);let who=a.id,buf='',first=true,head=true,stop=false;
   const say=(w,t)=>{t=plainText(t);if(first)t=tidy(t,turns);if(!t)return;first=false;const n=l.segs.length,g={who:w,text:t,audio:'',type:'',ready:false};l.segs.push(g);
     const prev=l.segs[n-2]; // eyni anda ən çox iki səs hazırlanır
     g.job=(async()=>{if(voiceState().on){if(prev)await prev.job;const r=await voiced(()=>speech(S.agents,w,t));g.audio=r.audio;g.type=r.type}})().catch(e=>{g.err=e instanceof Fail?e.message:'Səs alınmadı'}).finally(()=>{g.ready=true;wake()})};
@@ -286,7 +320,7 @@ Zəng davam edir və salamlaşma olub: SALAM VERMƏ, founderin adını hər cava
 Founderin sözünü proqram mətnə çevirir və səhv yaza bilər. Oxşar səslənən sözü söhbətdən, layihə və əməkdaş adlarından tap və düzgün mənaya cavab ver, səhvi qeyd etmə. Məna doğrudan qaranlıqdırsa, uydurma, bir qısa sualla dəqiqləşdir.
 Görmədiyin faktı uydurma.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':d.video?' Bu cavaba kamera şəkli qoşulmayıb. Founder nəsə göstərirsə, "Kameraya göstər, baxım" de.':''}`;
   const today=`Bu gün: ${new Date().toISOString().slice(0,10)}.`;
-  const system=all?`Sən ${S.co} şirkətinin video iclasında bütün komandanı canlandırırsan. ${today}\nKomanda:\n${team.map(x=>`${x.name}: ${x.role}. ${x.brief}`).join('\n')}\n${spoken}\nSuala ən uyğun 1-3 nəfər növbə ilə cavab verir. Founder kiminsə adını çəkibsə, yalnız o danışır. Hər kəs öz sahəsindən danışır, bir-birini təkrarlamır, razı deyilsə açıq deyir. Hər nəfər 1-2 qısa cümlə, ən çox 30 söz.${rulesFor({id:''})}\nFORMAT: hər danışan yeni sətirdə, yalnız "Ad: söz".${NOT_NOW}\n\n${p?`${brief(p)}${p.plan?`\n\nQƏRAR: ${p.plan.xulase}`:''}\n\nƏVVƏLKİ PROTOKOL:\n${minutesText(p).slice(-6000)}\n\nGÖRÜLƏN İŞLƏR:\n${p.tasks.filter(t=>t.out).map(t=>`${t.title} (${nameOf(t.who)}): ${clip(t.out,700)}`).join('\n')}`:callContext(null,null)}`
+  const system=all?`Sən ${S.co} şirkətinin video iclasında ${top?'rəhbərliyi: CEO və CTO-nu':'bütün komandanı'} canlandırırsan. ${today}\nKomanda:\n${team.map(x=>`${x.name}: ${x.role}. ${x.brief}`).join('\n')}\n${spoken}\nSuala ən uyğun 1-3 nəfər növbə ilə cavab verir. Founder kiminsə adını çəkibsə, yalnız o danışır. Hər kəs öz sahəsindən danışır, bir-birini təkrarlamır, razı deyilsə açıq deyir. Hər nəfər 1-2 qısa cümlə, ən çox 30 söz.${rulesFor({id:''})}\nFORMAT: hər danışan yeni sətirdə, yalnız "Ad: söz".${top?' İkisi də danışa bilər. Founderlə layihəni müzakirə edirsiniz: konkret təklif verin, lazım olsa bir sual verin. Kimlərin lazım olduğunu soruşsa, vəzifələri və səbəbini deyin, komandanı app-də təsdiqləyəcəyini xatırladın.':''}${NOT_NOW}\n\n${top?status()+'\n\n':''}${p?`${brief(p)}${p.plan?`\n\nQƏRAR: ${p.plan.xulase}`:''}\n\nƏVVƏLKİ PROTOKOL:\n${minutesText(p).slice(-6000)}\n\nGÖRÜLƏN İŞLƏR:\n${p.tasks.filter(t=>t.out).map(t=>`${t.title} (${nameOf(t.who)}): ${clip(t.out,700)}`).join('\n')}`:callContext(null,null)}`
    :`Adın: ${a.name}. Vəzifən: ${a.role}. ${a.brief} Şirkət: ${S.co}. ${today}\nFounder ${S.founder} ilə zəngdə danışırsan. ${spoken} 1-3 qısa cümlə, ən çox 45 söz. Founder ətraflı istəsə, uzun izah əvəzinə bunu ona iş kimi hazırlamağı təklif et.${rulesFor(a)}${boss?CEO_TALK().split('YALNIZ JSON qaytar')[0]+'FORMAT: əvvəl yalnız səslə deyiləcək söz. Əmr varsa, sonra yeni sətirdə ###EMR və növbəti sətirdə əmrlərin JSON massivi, məsələn [{"nov":"tapsiriq","kim":"Tural","ne":"..."}]. Əmr yoxdursa, ###EMR yazma. "soz" və "emrler" sözlərini işlətmə.':''}${NOT_NOW}\n\n${boss?status()+'\n\n':''}${callContext(a,p)}`;
   const prompt=`ZƏNGİN GEDİŞİ:\n${talkText(turns,all?null:a)||'Zəng yeni başlayıb.'}\n${S.founder}: ${text}\n\n${all?'Komandanın cavabı:':`${a.name} kimi cavab ver.`}`,count=()=>{S.calls++;if(p)p.calls=(p.calls||0)+1};
   (async()=>{const t0=Date.now();let raw='';
@@ -301,6 +335,7 @@ Görmədiyin faktı uydurma.${image?' Şəkil founderin kamerasından bu andır:
 export async function liveNext(id,i){const l=LIVE.get(String(id));if(!l||!Number.isInteger(i)||i<0||i>40)throw new Fail('Bu danışıq bitib');const end=Date.now()+50_000;
   while(!(l.segs[i]?.ready||l.done&&!l.segs[i])&&Date.now()<end)await new Promise(r=>{const t=setTimeout(r,5000);l.wait.add(()=>{clearTimeout(t);r()})});
   if(l.err)throw new Fail(l.err);const g=l.segs[i],last=l.done&&i>=l.segs.length-1;return{id:l.id,seg:g?.ready?{who:g.who,text:g.text,audio:g.audio,type:g.type,err:g.err||''}:null,done:last,did:last?l.did:''}}
+const EARLY=['read','lead','talk','staffing','staff'];
 export const acts={
   // Bütün komanda ilə zəng: bir sorğuda kimin danışacağı və nə deyəcəyi qayıdır
   async groupTalk(d){const p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns),team=S.agents.slice(0,12),c=ceo();
@@ -314,7 +349,7 @@ YALNIZ JSON qaytar: {"cavablar":[{"kim":"ad","soz":"çıxış"}]}`,
     const clean=t=>String(t||'').split('\n\n**Mənbələr**')[0].replace(/[*#_`]/g,'').trim(),j=readJson(out.split('\n\n**Mənbələr**')[0]);
     const list=(j&&Array.isArray(j.cavablar)?j.cavablar:[]).slice(0,4).map(x=>({who:(team.find(a=>String(x&&x.kim||'').toLowerCase().includes(a.name.toLowerCase()))||c).id,text:clip(clean(x&&x.soz),700)})).filter(x=>x.text);
     if(list.length)return list;if(j||/^\s*(```|\{)/.test(out))throw new Fail('Cavab oxunmadı. Bir də de.');return[{who:c.id,text:clip(clean(out),700)}]},
-  async talk(d){const a=G(d.who),boss=a.id===ceo().id,p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
+  async talk(d){const a=G(d.who),boss=isLead(a),p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
     const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
     const out=await ask({brain:'claude',web:wantsWeb(text,turns)?2:0,noWeb:NOT_NOW,image,lead:boss,system:`Adın: ${a.name}. Vəzifən: ${a.role}. ${a.brief} Şirkət: ${S.co}. Bu gün: ${new Date().toISOString().slice(0,10)}.
 Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Azərbaycan dilində, canlı və peşəkar danış, 1-3 qısa cümlə, ən çox 55 söz. Siyahı, başlıq, link, emoji və mötərizə işlətmə. Lazım olsa, bir qısa sual ver. Founder ətraflı istəsə, uzun izah əvəzinə bunu ona iş kimi hazırlamağı təklif et. Eşitmə proqramı sözləri səhv yaza bilər, mənanı kontekstdən anla. Görmədiyin faktı uydurma. Vebdə yalnız founder yoxlamağı istəyəndə axtar.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':''}${rulesFor(a)}${boss?CEO_TALK():''}`,
@@ -323,14 +358,14 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
     const j=readJson(raw);if(!j){if(/^\s*(```|\{)/.test(raw))throw new Fail('Cavab oxunmadı. Bir də de.');return clean(raw)}
     for(const o of S.orders||[])delete o.unread; // CEO yeni məruzəni bu cavabda nəzərə aldı
     const bad=runOrders(j.emrler,text,p),w=clean(j.soz)||(bad.length?'':'Oldu, icra edirəm.');return bad.length?`${w} Bir məsələ alınmadı: ${bad.join('. ')}.`.trim():w},
-  async endCall(d){const all=d.who==='all',a=all?ceo():G(d.who),p=d.project?S.projects.find(x=>x.id===d.project):null,turns=turnsOf(d.turns);if(turns.filter(x=>x.me).length<1)return null;
-    const c={id:uid(),who:all?'all':a.id,name:all?'Bütün komanda':a.name,project:p?p.id:null,at:Date.now(),secs:Math.min(36000,Math.max(0,Number(d.secs)||0)),video:!!d.video,turns,sum:'',todo:[]};
-    try{const r=await aiJson(ceo(),p?p.name:'Zəng',`Founder ${S.founder} ilə ${all?'bütün komanda':`${a.name} (${a.role})`} arasındakı zəngin mətni:\n${talkText(turns,all?null:a)}\n\nKomanda: ${S.agents.map(x=>x.name).join(', ')}. Azərbaycan dilində yekunlaşdır. Yalnız danışılanı yaz, yeni iş uydurma. YALNIZ JSON: {"xulase":"1-3 cümlə: nə razılaşdırıldı","isler":[{"kim":"komandadan ad","ne":"zəngdə razılaşdırılan konkret iş"}]}`,p,x=>typeof x.xulase==='string');
-      c.sum=clip(r.xulase,900);c.todo=(Array.isArray(r.isler)?r.isler:[]).filter(x=>x&&x.ne).slice(0,5).map(x=>({who:(S.agents.find(y=>String(x.kim||'').toLowerCase().includes(y.name.toLowerCase()))||a).id,what:clip(x.ne,600)}))}
+  async endCall(d){const top=d.who==='lead',all=d.who==='all'||top,a=all?ceo():G(d.who),p=d.project?S.projects.find(x=>x.id===d.project):null,turns=turnsOf(d.turns);if(turns.filter(x=>x.me).length<1)return null;
+    const c={id:uid(),who:all?d.who:a.id,name:top?'CEO və CTO':all?'Bütün komanda':a.name,project:p?p.id:null,at:Date.now(),secs:Math.min(36000,Math.max(0,Number(d.secs)||0)),video:!!d.video,turns,sum:'',todo:[]},early=p&&EARLY.includes(p.stage);
+    try{const r=await aiJson(ceo(),p?p.name:'Zəng',`Founder ${S.founder} ilə ${top?'CEO və CTO':all?'bütün komanda':`${a.name} (${a.role})`} arasındakı zəngin mətni:\n${talkText(turns,all?null:a)}\n\nKomanda: ${S.agents.map(x=>x.name).join(', ')}. Azərbaycan dilində yekunlaşdır. Yalnız danışılanı yaz, yeni iş uydurma.${early?' Layihə hələ müzakirə olunur: xülasədə founderin dediyi bütün tələbləri, qərarları və istədiyi əməkdaşları saxla (ən çox 10 cümlə), "isler" boş qalsın.':''} YALNIZ JSON: {"xulase":"1-3 cümlə: nə razılaşdırıldı","isler":[{"kim":"komandadan ad","ne":"zəngdə razılaşdırılan konkret iş"}]}`,p,x=>typeof x.xulase==='string');
+      c.sum=clip(r.xulase,early?2200:900);c.todo=early?[]:(Array.isArray(r.isler)?r.isler:[]).filter(x=>x&&x.ne).slice(0,5).map(x=>({who:(S.agents.find(y=>String(x.kim||'').toLowerCase().includes(y.name.toLowerCase()))||a).id,what:clip(x.ne,600)}))}
     catch(e){if(!(e instanceof Fail))throw e;c.sum='Zəngin yekunu yazıla bilmədi: '+e.message}
-    if(a.id===ceo().id&&!all){const from=c.at-c.secs*1000-90_000,done=(S.orders||[]).filter(o=>o.items&&(o.made||o.at)>=from);if(done.length){c.orders=done.map(o=>o.id);c.todo=[]}}
+    if(isLead(a)&&!all){const from=c.at-c.secs*1000-90_000,done=(S.orders||[]).filter(o=>o.items&&(o.made||o.at)>=from);if(done.length){c.orders=done.map(o=>o.id);c.todo=[]}}
     S.talks=[c,...(S.talks||[])].slice(0,60);if(p&&S.projects.includes(p)&&c.todo.length+c.sum.length)p.minutes.push({who:a.id,name:a.name,role:a.role,text:`${all?'Founderlə komanda zənginin':'Founder ilə zəngin'} yekunu: ${c.sum}`,at:Date.now(),r:round(p)});
-    log(all?`${S.founder} bütün komanda ilə zəng etdi`:`${S.founder} ${a.name} ilə danışdı`,p?p.id:undefined);return c.id},
+    log(top?`${S.founder} CEO və CTO ilə danışdı`:all?`${S.founder} bütün komanda ilə zəng etdi`:`${S.founder} ${a.name} ilə danışdı`,p?p.id:undefined);return c.id},
   // Zəngdə razılaşdırılan işi verir
   callTask(d){const c=(S.talks||[]).find(x=>x.id===d.id),t=c&&c.todo[d.i];if(!t)throw new Fail('İş tapılmadı');if(t.given)throw new Fail('Bu iş artıq verilib');const p=c.project&&S.projects.find(x=>x.id===c.project);
     if(p)acts.assign({id:p.id,who:t.who,what:t.what});else acts.direct({id:t.who,what:t.what});t.given=true},
@@ -358,7 +393,17 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
   readOrder(d){const o=(S.orders||[]).find(x=>x.id===d.id);if(o)delete o.unread},
   dropRule(d){S.rules=(S.rules||[]).filter(r=>r.id!==d.id)},
   setup(d){const first=!S.co;S.co=str(d.co,40,'Şirkətin adı');S.founder=str(d.founder,30,'Founderin adı');if(first)log(`${S.co} fəaliyyətə başladı`)},
-  newProject(d){if(!S.co)throw new Fail('Əvvəl şirkəti aç');const p={id:uid(),name:str(d.name,60,'Layihənin adı'),brief:str(d.brief,3000,'Tapşırıq'),link:str(d.link,500),stage:'read',minutes:[],tasks:[],calls:0,created:Date.now(),at:Date.now()};S.projects.unshift(p);log(`Yeni layihə: ${p.name}`,p.id);run(p);return p.id},
+  newProject(d){if(!S.co)throw new Fail('Əvvəl şirkəti aç');const p={id:uid(),name:str(d.name,60,'Layihənin adı'),brief:str(d.brief,3000,'Tapşırıq'),link:str(d.link,500),council:true,stage:'read',minutes:[],tasks:[],calls:0,created:Date.now(),at:Date.now()};S.projects.unshift(p);log(`Yeni layihə: ${p.name}`,p.id);run(p);return p.id},
+  // Rəhbərliklə müzakirə: founder yazır, CEO və CTO cavab verir
+  discuss(d){const p=P(d.id);stage(p,'lead','talk','staff');say(p,str(d.note,2000,'Fikrin'));const l=leads().map(a=>a.id);p.at=Date.now();
+    if(p.stage==='lead'){const[f,...rest]=p.queue;p.queue=[...(f?[f]:[]),...rest,...l.filter(x=>!rest.includes(x))];return}p.queue=l;p.stage='lead';kick(p)},
+  // Komanda təklifi istəmək və ya təklifi dəyişdirmək
+  staffAsk(d){const p=P(d.id);stage(p,'talk','staff');const note=str(d.note,2000);if(note)say(p,note);p.fix=note;p.stage='staffing';p.at=Date.now();log(`${S.founder} komanda təklifi istədi: ${p.name}`,p.id);kick(p)},
+  // Founder təsdiqləyir, CTO əməkdaşları işə götürür və iclas başlayır
+  staffOk(d){const p=P(d.id);stage(p,'staff');const pick=p.offer.list.filter(x=>!Array.isArray(d.ids)||d.ids.includes(x.id));if(!pick.length)throw new Fail('Ən azı bir əməkdaş seç');if(S.agents.length+pick.filter(x=>!agent(x.who)).length>30)throw new Fail('Komanda doludur (30 agent)');
+    p.team=pick.map(x=>{const have=agent(x.who);if(have){delete have.old;return have.id}const a={id:uid(),name:freeName(x.name,x.sex),role:x.role,dept:x.dept,brief:x.brief,sex:x.sex,brain:'claude'};S.agents.push(a);log(`${a.name} işə götürüldü: ${a.role}`,p.id);return a.id});
+    p.auto=!d.plan;delete p.offer;p.round=round(p)+1;p.queue=speakers(p).map(a=>a.id);p.stage='meet';p.at=Date.now();log(`${S.founder} komandanı təsdiqlədi: ${p.name}`,p.id);kick(p)},
+  rehire(d){const a=past(d.id);if(!a)throw new Fail('Əməkdaş tapılmadı');if(S.agents.length>=30)throw new Fail('Komanda doludur (30 agent)');S.past=S.past.filter(x=>x!==a);if(a.post==='cto'&&cto())delete a.post;a.name=freeName(a.name,a.sex);S.agents.push(a);log(`${a.name} komandaya qayıtdı`)},
   approvePlan(d){const p=P(d.id);stage(p,'plan');if(!p.tasks.length)throw new Fail('Planda iş yoxdur. Ən azı bir iş əlavə et.');p.qs=[];p.stage='work';p.at=Date.now();log(`${S.founder} planı təsdiqlədi: ${p.name}`,p.id);kick(p)},
   revisePlan(d){const p=P(d.id);stage(p,'plan','rejected');const note=str(d.note,2000,'Düzəliş');say(p,note);p.fix=note;p.queue=[];p.stage='meet';log(`${S.founder} plana düzəliş verdi: ${p.name}`,p.id);kick(p)},
   reject(d){const p=P(d.id);stage(p,'plan');p.stage='rejected';log(`${S.founder} planı rədd etdi: ${p.name}`,p.id)},
@@ -367,9 +412,9 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
   redoTask(d){const p=P(d.id);stage(p,'final','done');const t=p.tasks.find(x=>x.id===d.task);if(!t)throw new Fail('İş tapılmadı');t.redo=str(d.note,2000,'Düzəliş');t.answered=true;t.checked=false;t.fixed=false;t.issue='';t.st='wait';p.stage='work';log(`${S.founder} işi düzəlişə qaytardı: ${t.title}`,p.id);kick(p)},
   say(d){const p=P(d.id);stage(p,'read','meet');say(p,str(d.note,2000,'Söz'))},
   // Founder fikrini bildirir, bütün komanda yenidən iclas edir. Hazır işlər qalır.
-  newRound(d){const p=P(d.id);if(!['plan','work','final','done','rejected'].includes(p.stage))throw new Fail('İclas və ya hesabat hələ gedir. Bitəndən sonra yeni iclas çağır.');const note=str(d.note,2000,'Fikrin');p.round=round(p)+1;say(p,note);p.fix=note;p.qs=[];p.err=null;p.paused=false;p.queue=speakers().map(a=>a.id);p.stage='meet';p.at=Date.now();log(`${S.founder} ${ord(p.round)} iclası çağırdı: ${p.name}`,p.id);kick(p)},
+  newRound(d){const p=P(d.id);if(!['plan','work','final','done','rejected'].includes(p.stage))throw new Fail('İclas və ya hesabat hələ gedir. Bitəndən sonra yeni iclas çağır.');const note=str(d.note,2000,'Fikrin');p.round=round(p)+1;say(p,note);p.fix=note;p.qs=[];p.err=null;p.paused=false;if(!crew(p).length){p.council=true;p.queue=leads().map(a=>a.id);p.stage='lead'}else{p.queue=speakers(p).map(a=>a.id);p.stage='meet'}p.at=Date.now();log(`${S.founder} ${ord(p.round)} iclası çağırdı: ${p.name}`,p.id);kick(p)},
   // Founder işi birbaşa bir əməkdaşa verir
-  assign(d){const p=P(d.id),a=G(d.who),what=str(d.what,3000,'Tapşırıq');if(['read','meet','report'].includes(p.stage))throw new Fail('İclas və ya hesabat hələ gedir. Bitəndən sonra iş ver.');if(p.tasks.length>=30)throw new Fail('Layihədə çox iş var (ən çox 30)');
+  assign(d){const p=P(d.id),a=G(d.who),what=str(d.what,3000,'Tapşırıq');if(['lead','talk','staffing','staff'].includes(p.stage))throw new Fail('Əvvəl bu layihənin komandasını təsdiqlə');if(['read','meet','report'].includes(p.stage))throw new Fail('İclas və ya hesabat hələ gedir. Bitəndən sonra iş ver.');delete a.old;if(p.team&&!isLead(a)&&!p.team.includes(a.id))p.team.push(a.id);if(p.tasks.length>=30)throw new Fail('Layihədə çox iş var (ən çox 30)');
     if(p.stage==='rejected')p.tasks=reindex(p.tasks.filter(t=>t.st==='done'));
     const t={id:uid(),n:p.tasks.length+1,title:clip(what.split('\n')[0],90),who:a.id,what,crit:'',after:[],st:'wait',out:'',own:true};p.tasks.push(t);log(`${S.founder} iş verdi: ${a.name}, ${t.title}`,p.id);
     if(p.stage!=='plan'){p.stage='work';p.paused=false;kick(p)}return t.id},
@@ -380,7 +425,7 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
     const text=[...list.map(x=>`${x.q}\nCavab: ${x.a}`),note].filter(Boolean).join('\n\n');
     if(!d.task){stage(p,'plan');say(p,text);p.fix=text;p.qs=[];p.queue=[];p.stage='meet';log(`${S.founder} suallara cavab verdi: ${p.name}`,p.id);return kick(p)}
     const t=T(p,d.task);if(!['work','final','done'].includes(p.stage)||!['ask','done'].includes(t.st))throw new Fail('İş hələ gedir. Bitəndən sonra cavab ver.');
-    t.redo='FOUNDERİN CAVABLARI:\n'+text+'\n\nBu cavablara əsasən yekun nəticəni hazırla.';t.answers=text;t.answered=true;t.qs=[];t.checked=false;t.fixed=false;t.note='';t.issue='';t.st='wait';p.stage='work';log(`${S.founder} suallara cavab verdi: ${t.title}`,p.id);kick(p)},
+    t.redo='FOUNDERİN CAVABLARI:\n'+text+'\n\nBu cavablara əsasən yekun nəticəni hazırla.';t.answers=text;delete t.answeredBy;t.answered=true;t.qs=[];t.checked=false;t.fixed=false;t.note='';t.issue='';t.st='wait';p.stage='work';log(`${S.founder} suallara cavab verdi: ${t.title}`,p.id);kick(p)},
   // Mətn kimi yazılmış sualları seçimli formaya çevirir
   async questions(d){const p=P(d.id),t=T(p,d.task);if(!t.out)throw new Fail('Nəticə yoxdur');if(t.qs&&t.qs.length)return t.qs;
     const r=await aiJson(ceo(),p.name,`Aşağıdakı mətndə founderə verilən sualları çıxar. Hər sual üçün mətndəki cavab variantlarını yaz, variant yoxdursa ["Bəli","Xeyr","Bilmirəm"]. Yeni sual uydurma. Sual yoxdursa boş siyahı qaytar.\n\nMƏTN:\n${clip(t.out,9000)}\n\nYALNIZ JSON: {"suallar":[{"sual":"...","variantlar":["..."]}]}`,p,x=>Array.isArray(x.suallar));
@@ -389,11 +434,11 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
   retry(d){const p=P(d.id);if(p.err)kick(p)},
   remove(d){const p=P(d.id);S.projects=S.projects.filter(x=>x!==p);S.log=S.log.filter(l=>l.pid!==p.id)},
   hire(d){if(S.agents.length>=30)throw new Fail('Komanda doludur (30 agent)');const a={id:uid(),...agentData(d)};const task=str(d.task,3000);S.agents.push(a);log(`${a.name} işə götürüldü: ${a.role}`);return{agent:a.id,task:task?newDirect(a,task).id:null}},
-  editAgent(d){const a=G(d.id),was=a.sex;Object.assign(a,agentData(d,a));if(a.sex!==was){delete a.voice;delete a.face}},
+  editAgent(d){const a=G(d.id),was=a.sex;delete a.old;Object.assign(a,agentData(d,a));if(a.sex!==was){delete a.voice;delete a.face}},
   async setFace(d){const a=G(d.id),f=(await faces()).find(x=>x.id===d.face);if(!f)throw new Fail('Avatar tapılmadı');a.face=f.id;a.faceName=f.name},
   async setVoice(d){const a=G(d.id),v=(await voices()).find(x=>x.id===d.voice);if(!v)throw new Fail('Səs tapılmadı');a.voice=v.id;a.voiceName=v.name;a.sex=v.sex},
-  fire(d){const a=G(d.id);if(a.dept==='rehber')throw new Fail('CEO-nu çıxarmaq olmaz');if(activity().some(x=>x.who===a.id))throw new Fail('Agent hazırda işləyir. İşi bitəndən sonra çıxar.');S.agents=S.agents.filter(x=>x!==a);S.rules=(S.rules||[]).filter(r=>r.who!==a.id);log(`${a.name} komandadan ayrıldı`)},
-  direct(d){return newDirect(G(d.id),str(d.what,3000,'Tapşırıq')).id},
+  fire(d){const a=G(d.id);if(isLead(a)||a.dept==='rehber')throw new Fail('CEO və CTO komandadan çıxarıla bilməz');if(activity().some(x=>x.who===a.id))throw new Fail('Agent hazırda işləyir. İşi bitəndən sonra çıxar.');retire(a);log(`${a.name} komandadan ayrıldı`)},
+  direct(d){delete G(d.id).old;return newDirect(G(d.id),str(d.what,3000,'Tapşırıq')).id},
   reviseDirect(d){const t=D(d.id);if(t.st!=='review')throw new Fail('Bu qərar artıq verilib');t.fix=str(d.note,2000,'Düzəliş');runDirect(t)},
   retryDirect(d){const t=D(d.id);if(t.st==='error')runDirect(t)},
   acceptDirect(d){const t=D(d.id);if(t.st!=='review')throw new Fail('Bu qərar artıq verilib');t.st='done';log(`${S.founder} işi qəbul etdi: ${t.title}`)},
@@ -406,8 +451,8 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
     log(`${n} iş GitHub-a göndərildi: ${p.name}`,p.id);return n},
   wipe(){for(const p of S.projects)p.paused=true;const{devices}=S;S=fresh();if(devices)S.devices=devices}
 };
-export async function perform(name,data){if(!Object.hasOwn(acts,name))throw new Fail('Naməlum əmr');try{return await acts[name](data||{})}finally{changed()}}
-function resume(){for(const p of S.projects){p.live=null;(p.tasks||[]).forEach(t=>{t.live=null;if(t.st!=='done'&&t.st!=='ask')t.st='wait'});if(['read','meet','work','report'].includes(p.stage)&&!p.paused&&!p.err)run(p)}
+export async function perform(name,data){if(!Object.hasOwn(acts,name))throw new Fail('Naməlum əmr');try{return await acts[name](data||{})}finally{sweep();changed()}}
+function resume(){for(const p of S.projects){p.live=null;(p.tasks||[]).forEach(t=>{t.live=null;if(t.st!=='done'&&t.st!=='ask')t.st='wait'});if(['read','lead','staffing','meet','work','report'].includes(p.stage)&&!p.paused&&!p.err)run(p)}
   // Yarımçıq kod işi avtomatik təkrarlanmır: ikinci dəfə kredit xərclənməsin
   for(const p of S.projects)for(const b of p.builds||[]){b.live=null;if(b.st==='work'){b.st=b.pr?'review':'error';b.err='Server yenidən açıldı və iş yarımçıq qaldı. Yenidən cəhd et.'}}
   for(const t of S.direct){t.live=null;if(t.st==='work')runDirect(t)}

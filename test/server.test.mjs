@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isPrivate, htmlText, readSource } from "../source.mjs";
 
@@ -16,6 +16,8 @@ const stop = () => new Promise((r) => { child.once("exit", r); child.kill("SIGTE
 const call = async (path, o = {}, token = TOKEN) => { const r = await fetch(base + path, { ...o, headers: { authorization: `Bearer ${token}` } }); return { status: r.status, ...(await r.json()) }; };
 const act = (name, data) => call("/api/act", { method: "POST", body: JSON.stringify({ act: name, data }) });
 async function until(fn) { for (let i = 0; i < 400; i++) { const s = (await call("/api/state")).state; if (fn(s)) return s; await new Promise((r) => setTimeout(r, 25)); } throw new Error("vaxt bitdi"); }
+// Rəhbərliklə müzakirədən komandanın təsdiqinə qədər
+async function begin(data, plan = true) { const id = (await act("newProject", data)).result, on = (st) => until((s) => s.projects.find((p) => p.id === id)?.stage === st); await on("talk"); await act("staffAsk", { id }); await on("staff"); assert.equal((await act("staffOk", { id, plan })).status, 200); return id; }
 after(() => child?.kill("SIGKILL"));
 
 test("giriş kodu olmadan heç nə açılmır", async () => {
@@ -24,11 +26,39 @@ test("giriş kodu olmadan heç nə açılmır", async () => {
   assert.equal((await call("/api/act", { method: "POST", body: "{}" }, "")).status, 401);
   assert.equal((await call("/api/state")).status, 200);
 });
-test("layihə iclasdan yekuna qədər gedir, app iştirakı olmadan", async () => {
+test("şirkət CEO və CTO ilə başlayır, komandanı founder təsdiqləyir, sonra özləri işləyir", async () => {
   await act("setup", { co: "Noventra", founder: "Xəyyam" });
-  const id = (await act("newProject", { name: "Asimos", brief: "Xəritəli vakansiya saytı" })).result;
+  let s = (await call("/api/state")).state; assert.deepEqual(s.agents.map((a) => a.role), ["CEO", "CTO"]);
+  const id = (await act("newProject", { name: "İlk", brief: "Xəritəli vakansiya saytı SUALLI" })).result; s = await until((s) => s.projects[0].stage === "talk");
+  assert.deepEqual(s.projects[0].minutes.map((m) => m.role), ["CEO", "CTO"]); assert.equal(s.agents.length, 2, "təsdiqsiz heç kim işə götürülmür");
+  assert.match((await act("assign", { id, who: s.agents[0].id, what: "x" })).error, /komandasını təsdiqlə/); assert.equal((await act("staffOk", { id })).status, 422);
+  await act("discuss", { id, note: "Bakıdan başlayaq" }); s = await until((s) => s.projects[0].stage === "talk"); assert.deepEqual(s.projects[0].minutes.map((m) => m.who === "founder" ? "F" : m.role), ["CEO", "CTO", "F", "CEO", "CTO"]);
+  const c = (await act("endCall", { who: "lead", project: id, video: true, secs: 9, turns: [{ me: true, text: "Hüquqşünas da lazımdır" }] })).result; s = (await call("/api/state")).state; assert.equal(s.talks[0].id, c); assert.equal(s.talks[0].name, "CEO və CTO"); assert.equal(s.talks[0].todo.length, 0, "komanda yoxdursa iş paylanmır");
+  await act("staffAsk", { id }); s = await until((s) => s.projects[0].stage === "staff"); assert.equal(s.projects[0].offer.list.length, 5);
+  await act("staffAsk", { id, note: "HÜQUQ üzrə adam da olsun" }); s = await until((s) => s.projects[0].stage === "staff"); let l = s.projects[0].offer.list; assert.equal(l.length, 6); assert.notEqual(l[5].name, "Kamran", "ad təkrarlanmır"); assert.equal(s.agents.length, 2);
+  assert.equal((await act("staffOk", { id, ids: [] })).status, 422); await act("staffOk", { id, ids: l.slice(0, 5).map((x) => x.id) });
+  let seen = false; s = await until((s) => { if (s.projects[0].stage === "work" && s.projects[0].live) seen = true; return s.projects[0].stage === "final"; }); const p = s.projects[0]; assert.equal(s.agents.length, 7); assert.equal(p.auto, true); assert.equal(p.offer, undefined);
+  assert.equal(p.minutes.filter((m) => m.r === 2).length, 6, "CTO və beş əməkdaş"); assert.equal(p.minutes.find((m) => m.r === 2).role, "CTO");
+  assert.ok(p.tasks.every((t) => t.st === "done" && t.answers === "Bakıdan başlayın." && t.answeredBy), "sualı rəhbərlik cavablandırır");
+  assert.ok(!seen, "iş gedəndə CEO iclasda görünmür");
+  await act("remove", { id });
+  // ikinci layihə mövcud əməkdaşlardan istifadə edir; şəxsi seçim founderə gəlir
+  const id2 = await begin({ name: "İkinci", brief: "SUALLI ŞƏXSİ" }, false); s = await until((s) => s.projects[0].tasks.some((t) => t.st === "ask") && !s.projects[0].tasks.some((t) => t.live)); assert.equal(s.agents.length, 7); await act("remove", { id: id2 });
+  const g = s.agents.find((a) => a.name === "Tural"); assert.equal((await act("fire", { id: s.agents[1].id })).status, 422, "CTO qalır");
+  assert.equal((await act("fire", { id: g.id })).status, 200); s = (await call("/api/state")).state; assert.equal(s.past[0].name, "Tural"); await act("rehire", { id: g.id }); assert.ok((await call("/api/state")).state.agents.some((a) => a.id === g.id));
+});
+test("köhnə hazır komanda keçmişə keçir, yarımçıq işi olan qalır", async () => {
+  await stop(); const f = dir + "/office.json", keep = readFileSync(f, "utf8"), old = [["Kamran", "CEO", "rehber"], ["Leyla", "Biznes analitik", "biznes"], ["Aysu", "Məhsul dizayneri", "dizayn"], ["Tural", "Proqram mühəndisi", "kod"], ["Orxan", "Hüquqşünas", "diger"]].map(([name, role, dept], i) => ({ id: "a" + i, name, role, dept, brief: role, brain: "claude" }));
+  const st = (more) => ({ v: 1, co: "N", founder: "X", agents: old, direct: [], log: [], calls: 0, projects: [{ id: "p1", name: "Köhnə", brief: "b", stage: "plan", minutes: [], plan: { xulase: "q", riskler: [] }, tasks: [{ id: "t1", n: 1, title: "İş", who: "a1", what: "x", crit: "", after: [], st: "wait", out: "" }], at: 1 }], ...more });
+  writeFileSync(f, JSON.stringify(st())); await boot(); let s = (await call("/api/state")).state;
+  assert.deepEqual(s.agents.map((a) => a.name), ["Kamran", "Murad", "Leyla", "Orxan"].map((n, i) => i === 1 ? s.agents[1].name : n)); assert.equal(s.agents[1].role, "CTO"); assert.notEqual(s.agents[1].name, "Orxan"); assert.deepEqual(s.past.map((a) => a.name).sort(), ["Aysu", "Tural"]);
+  await act("approvePlan", { id: "p1" }); s = await until((s) => s.projects[0].stage === "final" && s.past.length === 3); assert.ok(!s.agents.some((a) => a.name === "Leyla")); assert.equal(s.projects[0].tasks[0].who, "a1");
+  await act("accept", { id: "p1" }); await stop(); writeFileSync(f, keep); await boot();
+});
+test("layihə iclasdan yekuna qədər gedir, app iştirakı olmadan", async () => {
+  const id = await begin({ name: "Asimos", brief: "Xəritəli vakansiya saytı" });
   let s = await until((s) => s.projects[0].stage === "plan");
-  assert.equal(s.projects[0].minutes.length, 5);
+  assert.equal(s.projects[0].minutes.length, 8);
   await act("revisePlan", { id, note: "DAHA QISA" });
   s = await until((s) => s.projects[0].stage === "plan");
   assert.match(s.projects[0].plan.xulase, /düzəldildi/);
@@ -44,11 +74,11 @@ test("layihə iclasdan yekuna qədər gedir, app iştirakı olmadan", async () =
 });
 test("server iş ortasında bağlanıb açılanda iş davam edir", async () => {
   await stop(); await boot({ LAT: "250" });
-  const id = (await act("newProject", { name: "Yarımçıq", brief: "test" })).result;
-  await until((s) => s.projects[0].minutes.length >= 1);
+  const id = await begin({ name: "Yarımçıq", brief: "test" });
+  await until((s) => s.projects[0].minutes.length >= 3);
   await stop(); await boot();
   const s = await until((s) => s.projects.find((p) => p.id === id).stage === "plan");
-  assert.equal(s.projects.find((p) => p.id === id).minutes.length, 5, "çıxışlar nə itib, nə təkrarlanıb");
+  assert.equal(s.projects.find((p) => p.id === id).minutes.length, 8, "çıxışlar nə itib, nə təkrarlanıb");
 });
 test("fasilə, xəta və yenidən cəhd", async () => {
   await act("newProject", { name: "Kredit", brief: "KREDITSIZ" });
@@ -63,7 +93,7 @@ test("fasilə, xəta və yenidən cəhd", async () => {
   assert.equal((await act("constructor", {})).status, 422);
 });
 test("suallar seçimlidir: plan və iş cavabdan sonra davam edir", async () => {
-  const id = (await act("newProject", { name: "Sual", brief: "CAVABSIZ" })).result, get = (s) => s.projects.find((p) => p.id === id);
+  const id = await begin({ name: "Sual", brief: "CAVABSIZ" }), get = (s) => s.projects.find((p) => p.id === id);
   let s = await until((s) => get(s).stage === "plan");
   assert.deepEqual(get(s).qs[0].o, ["Bəli", "Xeyr", "Bilmirəm"]);
   assert.equal((await act("answer", { id, answers: [] })).status, 422);
@@ -91,17 +121,17 @@ test("founderin fikrindən sonra yeni iclas olur, hazır işlər qalır", async 
   let s = (await call("/api/state")).state; const p0 = s.projects[0], id = p0.id, get = (s) => s.projects.find((p) => p.id === id), outs = p0.tasks.map((t) => t.out);
   await act("newRound", { id, note: "Mobil app da olsun" });
   s = await until((s) => get(s).stage === "plan");
-  const r2 = get(s).minutes.filter((m) => m.r === 2);
-  assert.equal(r2[0].who, "founder"); assert.equal(r2.length, 6, "founder və beş agent yenidən danışır");
+  const r2 = get(s).minutes.filter((m) => m.r === 3);
+  assert.equal(r2[0].who, "founder"); assert.equal(r2.length, 7, "founder, CTO və beş agent yenidən danışır");
   assert.deepEqual(get(s).tasks.slice(0, 3).map((t) => t.out), outs); assert.equal(get(s).tasks.length, 6);
   assert.deepEqual(get(s).tasks.map((t) => t.n), [1, 2, 3, 4, 5, 6]);
   await act("approvePlan", { id }); await until((s) => get(s).stage === "final"); await act("accept", { id });
-  const who = s.agents[2].id; await act("assign", { id, who, what: "Banner mətni" });
+  const who = s.agents[3].id; await act("assign", { id, who, what: "Banner mətni" });
   s = await until((s) => get(s).stage === "final"); assert.equal(get(s).tasks.at(-1).who, who); assert.ok(get(s).tasks.at(-1).out);
   await act("remove", { id }); assert.equal(get((await call("/api/state")).state), undefined);
 });
 test("agentlər vebdə axtarır, mənbə yazır; axtarış bağlıdırsa iş dayanmır", async () => {
-  let s = (await call("/api/state")).state; const id = s.agents[1].id;
+  let s = (await call("/api/state")).state; const id = s.agents[2].id;
   await act("direct", { id, what: "RƏQİB saytları yoxla" });
   s = await until((s) => s.direct[0].st === "review");
   assert.equal(s.direct[0].out, "Saytda xəritə yoxdur.\n\n**Mənbələr**\n- [Rəqib (rival.example.com)](https://rival.example.com/a)\n- [Jobs  AZ (jobs.example.az)](https://jobs.example.az/)".replace("Jobs  AZ", "Jobs  AZ"));
@@ -111,7 +141,7 @@ test("agentlər vebdə axtarır, mənbə yazır; axtarış bağlıdırsa iş day
   assert.ok(s.direct[0].out); assert.equal(s.ai.web, "off");
 });
 test("zəng: agent danışır, kameranı görür, yekundan iş verilir", async () => {
-  let s = (await call("/api/state")).state; const who = s.agents[1].id;
+  let s = (await call("/api/state")).state; const who = s.agents[2].id;
   const r = await act("talk", { who, text: "Rəqiblərə baxa bilərsən?", turns: [] });
   assert.ok(r.result.startsWith("Bəli, mən")); assert.match((await act("talk", { who, text: "Bax", turns: [], image: "AAAA" })).result, /eskizi görürəm/);
   assert.equal((await act("endCall", { who, turns: [] })).result, null);
@@ -179,7 +209,7 @@ test("CEO zəngdə agent yaradır, iş və təlimat paylayır, sonra məruzə ed
   assert.equal((await act("fire", { id: g.id })).status, 200);
 });
 test("texniki iş: kod, yoxlama, pull request, SQL, API və yayım yalnız təsdiqlə", async () => {
-  let s = (await call("/api/state")).state; await act("newProject", { name: "Asimos Kod", brief: "Xəritəli vakansiya saytı" });
+  let s = (await call("/api/state")).state; await begin({ name: "Asimos Kod", brief: "Xəritəli vakansiya saytı" });
   s = await until((s) => ["plan", "final", "done"].includes(s.projects[0].stage)); const id = s.projects[0].id, tural = s.agents.find((a) => a.name === "Tural").id, B = async () => (await call("/api/state")).state.projects.find((p) => p.id === id).builds[0];
   assert.match((await act("code", { id, who: tural, what: "x" })).error, /repo seçilməyib/);
   await act("github", { token: "ghp_x" });
