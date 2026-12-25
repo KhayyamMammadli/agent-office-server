@@ -1,0 +1,61 @@
+// Agent Office serveri. /health istisna olmaqla hər ünvan "Authorization: Bearer OFFICE_TOKEN" tələb edir.
+import { createServer } from "node:http";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { openStore } from "./store.mjs";
+import { providers } from "./ai.mjs";
+import { start, flush, view, tag, waitChange, perform, isBusy, Fail } from "./engine.mjs";
+
+const TOKEN = process.env.OFFICE_TOKEN || "";
+const port = Number(process.env.PORT || 3000);
+if (TOKEN.length < 16) { console.error("OFFICE_TOKEN ən azı 16 simvol olmalıdır"); process.exit(1); }
+
+const sha = (s) => createHash("sha256").update(s).digest(), want = sha(TOKEN);
+const authorized = (req) => timingSafeEqual(sha(String(req.headers.authorization || "").replace(/^Bearer /, "")), want);
+// Yanlış kod cəhdləri: bütün server üçün dəqiqədə 30-dan sonra yanlış cəhdlər gözlədilir; düzgün kod həmişə keçir
+let bad = 0; setInterval(() => { bad = 0; }, 60_000).unref();
+
+async function readBody(req, limit = 40_000) {
+  const out = []; let n = 0;
+  for await (const c of req) { if ((n += c.length) > limit) throw Object.assign(new Fail("Məlumat çox böyükdür"), { status: 413 }); out.push(c); }
+  try { const d = JSON.parse(Buffer.concat(out).toString("utf8") || "{}"); if (d && typeof d === "object") return d; } catch {}
+  throw Object.assign(new Fail("Sorğu oxunmadı"), { status: 400 });
+}
+
+async function handle(req, res) {
+  const send = (status, body) => {
+    let data = Buffer.from(JSON.stringify(body)); const h = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    if (data.length > 1400 && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) { data = gzipSync(data); h["content-encoding"] = "gzip"; }
+    res.writeHead(status, h); res.end(data);
+  };
+  const url = new URL(req.url, "http://x"), at = `${req.method} ${url.pathname}`;
+  if (at === "GET /health") return send(200, { ok: true });
+  if (!authorized(req)) { if (++bad > 30) await new Promise((r) => setTimeout(r, 3000)); return send(401, { ok: false, code: "UNAUTHORIZED", error: "Giriş kodu yanlışdır" }); }
+  if (at === "GET /api/state") {
+    const t = url.searchParams.get("tag") || "";
+    if (t) { await waitChange(t, 25_000); if (t === tag()) return send(200, { ok: true, tag: t }); }
+    return send(200, { ok: true, tag: tag(), state: view() });
+  }
+  if (at === "POST /api/act") {
+    const d = await readBody(req);
+    const result = await perform(String(d.act || ""), d.data);
+    return send(200, { ok: true, result: result ?? null, tag: tag(), state: view() });
+  }
+  return send(404, { ok: false, error: "Tapılmadı" });
+}
+
+const store = await openStore();
+await start(store);
+const server = createServer((req, res) => handle(req, res).catch((e) => {
+  if (!(e instanceof Fail)) console.error("request", req.method, e.message);
+  if (!res.headersSent) res.writeHead(e.status || (e instanceof Fail ? 422 : 500), { "content-type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify({ ok: false, error: e instanceof Fail ? e.message : "Server xətası" }));
+}));
+server.listen(port, "0.0.0.0", () => console.log(`Agent Office :${port} · baza: ${store.kind} · AI: ${Object.entries(providers()).filter((x) => x[1]).map((x) => x[0]).join(", ") || "yoxdur"}`));
+
+// Render-in pulsuz planı 15 dəqiqə sorğu gəlməyəndə yatır. Yalnız iş gedərkən server özünü oyaq saxlayır.
+const self = process.env.RENDER_EXTERNAL_URL;
+if (self) setInterval(() => { if (isBusy()) fetch(`${self}/health`).catch(() => {}); }, 5 * 60_000).unref();
+
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, async () => { setTimeout(() => process.exit(1), 8000).unref(); await flush(); await store.close(); process.exit(0); });
+process.on("unhandledRejection", (e) => console.error("unhandled", e));
