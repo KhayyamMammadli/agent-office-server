@@ -27,12 +27,12 @@ export async function flush(){clearTimeout(timer);timer=null;if(saving)await sav
 function changed(){rev++;dirty=true;if(!timer)timer=setTimeout(flush,500);for(const w of waiters)w();waiters.clear()}
 // Dəyişiklik olana qədər gözləyir (long poll)
 export function waitChange(t,ms){if(t!==tag())return Promise.resolve();return new Promise(r=>{const done=()=>{clearTimeout(k);waiters.delete(done);r()};const k=setTimeout(done,ms);waiters.add(done)})}
-export function view(){const{secrets,devices,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:providers()}}
+export function view(){const{secrets,devices,open,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:providers()}}
 
-// Telefonlar: açarın özü yox, yalnız sha256 izi saxlanır. Boş serveri ilk qoşulan telefon götürür.
+// Telefonlar: açarın özü yox, yalnız sha256 izi saxlanır. Yalnız şirkət açılmamış və ya sahibi telefonunu ayırmış serverə kodsuz bağlanmaq olur.
 export const knownDevice=h=>(S.devices||[]).some(d=>d.h===h);
-export async function pair(h){if(knownDevice(h))return true;if((S.devices||[]).length)return false;S.devices=[{h,at:Date.now()}];log('Telefon ofisə bağlandı');changed();await flush();return true}
-export async function unpair(h){if(!knownDevice(h))return;S.devices=S.devices.filter(d=>d.h!==h);changed();await flush()}
+export async function pair(h){if(knownDevice(h))return true;if((S.devices||[]).length||(S.co&&!S.open))return false;S.devices=[{h,at:Date.now()}];delete S.open;log('Telefon ofisə bağlandı');changed();await flush();return true}
+export async function unpair(h){S.devices=(S.devices||[]).filter(d=>d.h!==h);if(!S.devices.length)S.open=true;changed();await flush()}
 const agent=id=>S.agents.find(a=>a.id===id);
 const ceo=()=>S.agents.find(a=>a.dept==='rehber')||S.agents[0];
 const project=id=>S.projects.find(p=>p.id===id);

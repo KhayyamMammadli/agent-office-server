@@ -66,6 +66,8 @@ test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
   assert.equal((await call("/api/state", {}, a)).status, 401);
   assert.equal((await pair("qisa")).status, 400);
+  assert.equal((await pair(a)).status, 409, "şirkət açılıbsa kənar telefon bağlana bilmir");
+  await call("/api/unpair", { method: "POST" });
   assert.equal((await pair(a)).status, 200);
   assert.equal((await pair(b)).status, 409);
   assert.equal((await call("/api/state", {}, b)).status, 401);
