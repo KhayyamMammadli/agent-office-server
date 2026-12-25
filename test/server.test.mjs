@@ -100,6 +100,16 @@ test("founderin fikrindən sonra yeni iclas olur, hazır işlər qalır", async 
   s = await until((s) => get(s).stage === "final"); assert.equal(get(s).tasks.at(-1).who, who); assert.ok(get(s).tasks.at(-1).out);
   await act("remove", { id }); assert.equal(get((await call("/api/state")).state), undefined);
 });
+test("agentlər vebdə axtarır, mənbə yazır; axtarış bağlıdırsa iş dayanmır", async () => {
+  let s = (await call("/api/state")).state; const id = s.agents[1].id;
+  await act("direct", { id, what: "RƏQİB saytları yoxla" });
+  s = await until((s) => s.direct[0].st === "review");
+  assert.equal(s.direct[0].out, "Saytda xəritə yoxdur.\n\n**Mənbələr**\n- [Rəqib (rival.example.com)](https://rival.example.com/a)\n- [Jobs  AZ (jobs.example.az)](https://jobs.example.az/)".replace("Jobs  AZ", "Jobs  AZ"));
+  assert.equal(s.searches, 3); assert.equal(s.ai.web, "on");
+  await act("direct", { id, what: "VEBSIZ iş" });
+  s = await until((s) => s.direct[0].st === "review");
+  assert.ok(s.direct[0].out); assert.equal(s.ai.web, "off");
+});
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
   assert.equal((await call("/api/state", {}, a)).status, 401);

@@ -8,7 +8,8 @@ AI şirkətinin mühərriki. Layihə → iclas → founderin qərarı → icra �
 | `ANTHROPIC_API_KEY` | Claude açarı |
 | `DATABASE_URL` | Postgres ünvanı. Boşdursa məlumat fayla yazılır (yalnız yerli sınaq üçün) |
 | `CLAUDE_MODEL`, `CLAUDE_LEAD_MODEL` | İstəyə bağlı: komandanın və CEO-nun modeli |
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | İstəyə bağlı |
+| `WEB_SEARCH` | `off` yazılsa agentlər vebdə axtarmır. Hər axtarış ayrıca ödənişlidir |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | İstəyə bağlı, vebdə axtarmır |
 
 **Giriş:** serverə ilk qoşulan telefon onun sahibi olur (`/api/pair`), kod yazılmır. Sonra başqa telefon yalnız `OFFICE_TOKEN` ilə girə bilər.
 
