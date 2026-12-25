@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { ask, Fail, providers, webState } from "./ai.mjs";
 import{voiceState,guessSex,voices,speech}from'./voice.mjs';
-import{liveState,listenKey,faces,avatarKey}from'./live.mjs';
+import{liveState,listenKey,faces,avatarKey,pickFace}from'./live.mjs';
 import { readSource, createIssue, repoOf } from "./source.mjs";
 import { seal, unseal } from "./store.mjs";
 const uid=()=>randomUUID().slice(0,13);
@@ -37,7 +37,7 @@ export const listVoices=()=>voiced(async()=>(await voices()).map(({id,name,sex,a
 export const sayText=(who,text,pcm)=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return speech(S.agents,who,text,pcm)});
 // Canlı zəng: telefona qısamüddətli Soniox və Anam açarları
 export const listen=()=>voiced(()=>listenKey([S.co,S.founder,...S.agents.map(a=>a.name),...S.projects.slice(0,30).map(p=>p.name)]));
-export const listFaces=()=>voiced(async()=>(await faces()).map(({id,name,sex,img})=>({id,name,sex,img})));
+export const listFaces=()=>voiced(async()=>{const l=await faces();return{faces:l.map(({id,name,sex,img})=>({id,name,sex,img})),of:Object.fromEntries(S.agents.map(a=>[a.id,(pickFace(l,S.agents,a.id)||{}).id||'']))}});
 export const openAvatar=who=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return avatarKey(S.agents,who)});
 
 // Telefonlar: açarın özü yox, yalnız sha256 izi saxlanır. Yalnız şirkət açılmamış və ya sahibi telefonunu ayırmış serverə kodsuz bağlanmaq olur.

@@ -57,7 +57,7 @@ async function handle(req, res) {
   if (at === "GET /api/voices") return send(200, { ok: true, voices: await listVoices() });
   if (at === "POST /api/say") { const d = await readBody(req); return send(200, { ok: true, ...(await sayText(String(d.who || ""), d.text, d.pcm === true)) }); }
   if (at === "POST /api/listen") return send(200, { ok: true, ...(await listen()) });
-  if (at === "GET /api/faces") return send(200, { ok: true, faces: await listFaces() });
+  if (at === "GET /api/faces") return send(200, { ok: true, ...(await listFaces()) });
   if (at === "POST /api/avatar") { const d = await readBody(req); return send(200, { ok: true, ...(await openAvatar(String(d.who || ""))) }); }
   return send(404, { ok: false, error: "Tapılmadı" });
 }

@@ -51,7 +51,9 @@ export function pickFace(all, agents, who) {
 export async function avatarKey(agents, who) {
   const f = pickFace(await faces(), agents, who);
   if (!f) throw new Fail("Anam hesabında avatar tapılmadı");
-  const d = await api("avatar", "https://api.anam.ai/v1/auth/session-token", AN(), { clientLabel: "agent-office", expiresInSeconds: 120, maxSessions: 1, personaConfig: { avatarId: f.id, ...(f.model ? { avatarModel: f.model } : {}), enableAudioPassthrough: true, maxSessionLengthSeconds: maxSecs() } });
+  const open = (secs) => api("avatar", "https://api.anam.ai/v1/auth/session-token", AN(), { clientLabel: "agent-office", expiresInSeconds: 120, maxSessions: 1, personaConfig: { avatarId: f.id, ...(f.model ? { avatarModel: f.model } : {}), enableAudioPassthrough: true, maxSessionLengthSeconds: secs } });
+  // Pulsuz planda söhbət 3 dəqiqə ilə məhduddur: uzun müddət qəbul olunmasa, qısası istənir
+  let secs = maxSecs(), d; try { d = await open(secs); } catch (e) { if (secs <= 180 || /yanlışdır|bitib|limiti/.test(e.message)) throw e; secs = 180; d = await open(secs); }
   if (!d.sessionToken) throw new Fail("Anam açar vermədi");
-  return { token: d.sessionToken, face: { id: f.id, name: f.name, img: f.img }, maxSecs: maxSecs(), audio: { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 } };
+  return { token: d.sessionToken, face: { id: f.id, name: f.name, img: f.img }, maxSecs: secs, audio: { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 } };
 }
