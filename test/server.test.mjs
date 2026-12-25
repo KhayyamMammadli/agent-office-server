@@ -120,6 +120,27 @@ test("zəng: agent danışır, kameranı görür, yekundan iş verilir", async (
   assert.deepEqual(await act("callTask", { id, i: 0 }).then((x) => [x.status, x.error]), [200, undefined]); assert.equal((await act("callTask", { id, i: 0 })).status, 422);
   s = await until((s) => s.direct[0].st === "review"); assert.match(s.direct[0].what, /müqayisə cədvəlini/);
 });
+test("bütün komanda ilə zəng: bir neçə agent növbə ilə danışır", async () => {
+  let s = (await call("/api/state")).state; const by = (n) => s.agents.find((a) => a.name === n).id;
+  const r = (await act("groupTalk", { text: "Nə düşünürsünüz?", turns: [{ me: true, text: "Salam" }, { who: by("Tural"), text: "Salam" }] })).result;
+  assert.deepEqual(r.map((x) => x.who), [by("Leyla"), by("Nigar")]);
+  const id = (await act("endCall", { who: "all", video: true, secs: 60, turns: [{ me: true, text: "Cədvəl" }, ...r] })).result;
+  s = (await call("/api/state")).state; assert.equal(s.talks[0].id, id); assert.equal(s.talks[0].name, "Bütün komanda"); assert.equal(s.talks[0].turns[1].name, "Leyla");
+});
+const say = (who, text) => call("/api/say", { method: "POST", body: JSON.stringify({ who, text }) });
+test("ElevenLabs: hər agentə öz səsi, xətada aydın səbəb", async () => {
+  assert.equal((await say("x", "Salam")).status, 422, "açar olmadan app telefon səsinə keçir");
+  await stop(); await boot({ ELEVENLABS_API_KEY: "k" });
+  let s = (await call("/api/state")).state; const by = (n) => s.agents.find((a) => a.name === n);
+  assert.deepEqual(["Leyla", "Aysu", "Nigar", "Kamran", "Tural", "Rəşad"].map((n) => by(n).sex).join(""), "qqqkkk");
+  const names = []; for (const a of s.agents) { const r = await say(a.id, "Salam"); assert.equal(r.status, 200); assert.equal(r.type, "audio/wav"); names.push(r.voice); }
+  assert.equal(new Set(names).size, s.agents.length, "hamıda fərqli səs"); assert.match((await say(by("Leyla").id, "Salam")).voice, /qadın/);
+  await act("setVoice", { id: by("Leyla").id, voice: "ownfemale1" }); assert.equal((await say(by("Leyla").id, "Salam")).voice, "Sarah");
+  assert.equal((await say(by("Leyla").id, "KREDITSIZ")).error, "ElevenLabs krediti bitib"); assert.match((await call("/api/state")).state.ai.voice.err, /krediti/);
+  assert.equal((await call("/api/voices", {}, "yanlis")).status, 401);
+  await stop(); await boot({ ELEVENLABS_API_KEY: "k", EL: "free" }); assert.equal((await say(by("Aysu").id, "Salam")).voice, "Sarah", "pulsuz planda hesabın öz səsi");
+  await stop(); await boot({ ELEVENLABS_API_KEY: "k", EL: "none" }); assert.match((await say(by("Aysu").id, "Salam")).error, /Starter/);
+});
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
   assert.equal((await call("/api/state", {}, a)).status, 401);

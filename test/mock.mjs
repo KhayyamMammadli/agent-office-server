@@ -1,10 +1,22 @@
 // Saxta AI: test zamanı --import ilə yüklənir
 const real = globalThis.fetch;
 globalThis.fetch = async (u, o) => {
+  if (String(u).includes("api.elevenlabs.io")) {
+    const p = String(u).replace("https://api.elevenlabs.io", ""), J = (x, s = 200) => new Response(JSON.stringify(x), { status: s }), free = process.env.EL === "free", none = process.env.EL === "none";
+    if (p.startsWith("/v2/voices")) return J({ voices: none ? [] : [{ voice_id: "ownfemale1", name: "Sarah - Calm", labels: { gender: "female", language: "en" } }, { voice_id: "ownmale001", name: "George", labels: { gender: "male" } }] });
+    if (p.startsWith("/v1/shared-voices")) { const q = new URL(u).searchParams, l = q.get("language"), g = q.get("gender"); return J({ voices: (l === "az" ? ["Birinci", "İkinci"] : ["Türk"]).map((n, i) => ({ voice_id: `lib${l}${g}${i}0`, name: `${n} ${g === "female" ? "qadın" : "kişi"}`, gender: g })) }); }
+    const id = p.split("/")[3].split("?")[0], b = JSON.parse(o.body);
+    if (b.text.includes("KREDITSIZ")) return J({ detail: { status: "quota_exceeded", message: "quota" } }, 401);
+    if ((free || none) && id.startsWith("lib")) return J({ detail: { status: "payment_required", message: "Free users cannot use library voices via the API" } }, 402);
+    if (b.language_code !== "az" || b.model_id !== "eleven_v4_turbo") return J({ detail: "model" }, 400);
+    const n = 8000, w = Buffer.alloc(44 + n * 2); w.write("RIFF", 0); w.writeUInt32LE(36 + n * 2, 4); w.write("WAVEfmt ", 8); w.writeUInt32LE(16, 16); w.writeUInt16LE(1, 20); w.writeUInt16LE(1, 22); w.writeUInt32LE(8000, 24); w.writeUInt32LE(16000, 28); w.writeUInt16LE(2, 32); w.writeUInt16LE(16, 34); w.write("data", 36); w.writeUInt32LE(n * 2, 40);
+    return new Response(w, { status: 200, headers: { "content-type": "audio/wav" } });
+  }
   if (!String(u).includes("api.anthropic.com")) return real(u, o);
   await new Promise((r) => setTimeout(r, Number(process.env.LAT || 15)));
-  const b = JSON.parse(o.body), c0 = b.messages[0].content, t = typeof c0 === "string" ? c0 : c0.find((x) => x.type === "text").text, name = /Adın: (.+?)\. V/.exec(b.system)[1];
+  const b = JSON.parse(o.body), c0 = b.messages[0].content, t = typeof c0 === "string" ? c0 : c0.find((x) => x.type === "text").text, name = (/Adın: (.+?)\. V/.exec(b.system) || [])[1];
   const reply = (x) => new Response(JSON.stringify({ content: [{ type: "text", text: x }] }), { status: 200 });
+  if (b.system.includes("bütün komandanı canlandırırsan")) return reply('```json\n{"cavablar":[{"kim":"Leyla","soz":"Rəqiblərin üçündə xəritə yoxdur."},{"kim":"Nigar","soz":"Razı deyiləm, əvvəl moderasiyanı həll edək."}]}\n```');
   if (t.includes("ZƏNGİN GEDİŞİ")) return reply(typeof c0 === "string" ? "**Bəli**, mən bunu sabaha hazırlayaram. Büdcə aralığını deyə bilərsiniz?" : "Kağızdakı eskizi görürəm, xəritə yuxarıda olsa daha rahat olar.");
   if (t.includes("arasındakı zəngin mətni")) return reply('{"xulase":"Rəqib cədvəli razılaşdırıldı.","isler":[{"kim":"Leyla","ne":"Beş rəqib saytın müqayisə cədvəlini hazırla"}]}');
   if (t.includes("KREDITSIZ")) return new Response(JSON.stringify({ error: { message: "Your credit balance is too low" } }), { status: 400 });

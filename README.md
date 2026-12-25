@@ -6,6 +6,7 @@ AI şirkətinin mühərriki. Layihə → iclas → founderin qərarı → icra �
 |---|---|
 | `OFFICE_TOKEN` | Ehtiyat giriş kodu, ən azı 16 simvol. Telefon dəyişəndə lazım olur |
 | `ANTHROPIC_API_KEY` | Claude açarı |
+| `ELEVENLABS_API_KEY` | İstəyə bağlı: zənglərdə real səslər. İcazə: Text to Speech, Voices (read) |
 | `DATABASE_URL` | Postgres ünvanı. Boşdursa məlumat fayla yazılır (yalnız yerli sınaq üçün) |
 | `CLAUDE_MODEL`, `CLAUDE_LEAD_MODEL` | İstəyə bağlı: komandanın və CEO-nun modeli |
 | `WEB_SEARCH` | `off` yazılsa agentlər vebdə axtarmır. Hər axtarış ayrıca ödənişlidir |

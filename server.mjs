@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { openStore } from "./store.mjs";
 import { providers } from "./ai.mjs";
-import { start, flush, view, tag, waitChange, perform, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
+import { start, flush, view, tag, waitChange, perform, listVoices, sayText, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
 
 const TOKEN = process.env.OFFICE_TOKEN || "";
 const port = Number(process.env.PORT || 3000);
@@ -51,6 +51,8 @@ async function handle(req, res) {
     const result = await perform(String(d.act || ""), d.data);
     return send(200, { ok: true, result: result ?? null, tag: tag(), state: view() });
   }
+  if (at === "GET /api/voices") return send(200, { ok: true, voices: await listVoices() });
+  if (at === "POST /api/say") { const d = await readBody(req); return send(200, { ok: true, ...(await sayText(String(d.who || ""), d.text)) }); }
   return send(404, { ok: false, error: "Tapılmadı" });
 }
 

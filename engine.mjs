@@ -1,6 +1,7 @@
 // Şirkətin iş mühərriki: layihə → iclas → qərar → icra → yoxlama → yekun hesabat.
 import { randomUUID } from "node:crypto";
 import { ask, Fail, providers, webState } from "./ai.mjs";
+import{voiceState,guessSex,voices,speech}from'./voice.mjs';
 import { readSource, createIssue, repoOf } from "./source.mjs";
 import { seal, unseal } from "./store.mjs";
 const uid=()=>randomUUID().slice(0,13);
@@ -13,7 +14,7 @@ const TEAM=[
  ['Nigar','Keyfiyyətə nəzarət','keyfiyyet','Zəif yerləri tapır, hər işi təhvildən əvvəl yoxlayır.'],
  ['Rəşad','Marketinq meneceri','marketinq','Mövqeləndirmə, mətn və tanıtım planı hazırlayır.']];
 
-const fresh=()=>({v:1,co:'',founder:'',agents:TEAM.map(([name,role,dept,brief])=>({id:uid(),name,role,dept,brief,brain:'claude'})),projects:[],direct:[],log:[],calls:0});
+const fresh=()=>({v:1,co:'',founder:'',agents:TEAM.map(([name,role,dept,brief])=>({id:uid(),name,role,dept,brief,brain:'claude',sex:guessSex(name)})),projects:[],direct:[],log:[],calls:0});
 let S=fresh(), store=null, rev=0, timer=null, saving=null, dirty=false;
 const boot=uid(), running=new Set(), waiters=new Set();
 export { Fail };
@@ -21,13 +22,17 @@ export const tag=()=>boot+'.'+rev;
 export const isBusy=()=>running.size>0;
 
 /* ---------- Saxlama ---------- */
-export async function start(st){store=st;const d=await store.load();S=d&&d.v===1?d:fresh();resume()}
+export async function start(st){store=st;const d=await store.load();S=d&&d.v===1?d:fresh();for(const a of S.agents)a.sex||=guessSex(a.name);resume()}
 export async function flush(){clearTimeout(timer);timer=null;if(saving)await saving;if(!dirty)return;dirty=false;
   saving=store.save(S).catch(e=>{dirty=true;console.error('save',e.message)}).finally(()=>{saving=null});await saving;if(dirty&&!timer)timer=setTimeout(flush,5000)}
 function changed(){rev++;dirty=true;if(!timer)timer=setTimeout(flush,500);for(const w of waiters)w();waiters.clear()}
 // Dəyişiklik olana qədər gözləyir (long poll)
 export function waitChange(t,ms){if(t!==tag())return Promise.resolve();return new Promise(r=>{const done=()=>{clearTimeout(k);waiters.delete(done);r()};const k=setTimeout(done,ms);waiters.add(done)})}
-export function view(){const{secrets,devices,open,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:{...providers(),web:webState()}}}
+export function view(){const{secrets,devices,open,...v}=S;return{...v,gh:!!(secrets&&secrets.gh),ai:{...providers(),web:webState(),voice:voiceState()}}}
+// Səs vəziyyəti dəyişmir, ona görə bunlar act deyil. Xəta halı dəyişəndə app xəbər tutur.
+async function voiced(f){const was=voiceState().err;try{return await f()}finally{if(voiceState().err!==was)changed()}}
+export const listVoices=()=>voiced(async()=>(await voices()).map(({id,name,sex,az})=>({id,name,sex,az})));
+export const sayText=(who,text)=>voiced(()=>{if(!agent(who))throw new Fail('Agent tapılmadı');return speech(S.agents,who,text)});
 
 // Telefonlar: açarın özü yox, yalnız sha256 izi saxlanır. Yalnız şirkət açılmamış və ya sahibi telefonunu ayırmış serverə kodsuz bağlanmaq olur.
 export const knownDevice=h=>(S.devices||[]).some(d=>d.h===h);
@@ -154,29 +159,41 @@ const stage=(p,...s)=>{if(!s.includes(p.stage))throw new Fail('Bu qərar artıq 
 const kick=p=>{if(running.has(p.id))setTimeout(()=>S.projects.includes(p)&&kick(p),200);else run(p)};
 const agentData=(d,self)=>{const name=str(d.name,30,'Ad'),role=str(d.role,50,'Vəzifə');
   if(S.agents.some(x=>x!==self&&x.name.toLowerCase()===name.toLowerCase()))throw new Fail('Bu adda agent var');
-  return{name,role,brief:str(d.brief,400)||role,dept:self&&self.dept==='rehber'?'rehber':DEPTS.includes(d.dept)&&d.dept!=='rehber'?d.dept:'diger',brain:d.brain==='openai'?'openai':'claude'}};
+  return{name,role,brief:str(d.brief,400)||role,dept:self&&self.dept==='rehber'?'rehber':DEPTS.includes(d.dept)&&d.dept!=='rehber'?d.dept:'diger',brain:d.brain==='openai'?'openai':'claude',sex:['q','k'].includes(d.sex)?d.sex:self&&self.sex||guessSex(name)}};
 const newDirect=(a,what)=>{const t={id:uid(),title:clip(what.split('\n')[0],70),what,who:a.id,st:'work',out:'',at:Date.now(),created:Date.now()};S.direct.unshift(t);log(`${a.name} yeni tapşırıq aldı: ${t.title}`);runDirect(t);return t};
 /* ---------- Zəng ---------- */
-const turnsOf=t=>(Array.isArray(t)?t:[]).slice(-40).map(x=>({me:!!(x&&x.me),text:clip(x&&x.text,900)})).filter(x=>x.text);
-const talkText=(turns,a)=>turns.map(x=>`${x.me?S.founder:a.name}: ${x.text}`).join('\n');
+const turnsOf=t=>(Array.isArray(t)?t:[]).slice(-60).map(x=>{const a=x&&!x.me&&agent(x.who);return{me:!!(x&&x.me),text:clip(x&&x.text,900),...(a?{who:a.id,name:a.name}:{})}}).filter(x=>x.text);
+const talkText=(turns,a)=>turns.map(x=>`${x.me?S.founder:x.name||(a?a.name:'Komanda')}: ${x.text}`).join('\n');
 function callContext(a,p){
   if(!p)return S.projects.length?`Şirkətin layihələri: ${S.projects.slice(0,8).map(x=>`${x.name}: ${clip(x.plan?x.plan.xulase:x.brief,200)}`).join('\n')}`:'Şirkətdə hələ layihə yoxdur.';
   const mine=p.tasks.filter(t=>t.who===a.id&&t.out);
   return`${brief(p)}${p.plan?`\n\nQƏRAR: ${p.plan.xulase}`:''}\n\nİCLASIN PROTOKOLU:\n${minutesText(p).slice(-6000)}${mine.length?`\n\nSƏNİN İŞLƏRİN:\n${mine.map(t=>`${t.title}: ${clip(t.out,1800)}`).join('\n\n')}`:''}`}
 export const acts={
+  // Bütün komanda ilə zəng: bir sorğuda kimin danışacağı və nə deyəcəyi qayıdır
+  async groupTalk(d){const p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns),team=S.agents.slice(0,12),c=ceo();
+    const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
+    const work=p?p.tasks.filter(t=>t.out).map(t=>`${t.title} (${nameOf(t.who)}): ${clip(t.out,700)}`).join('\n'):'';
+    const out=await ask({brain:'claude',web:2,image,lead:true,system:`Sən ${S.co} şirkətinin video iclasında bütün komandanı canlandırırsan. Bu gün: ${new Date().toISOString().slice(0,10)}.
+Komanda:\n${team.map(a=>`${a.name}: ${a.role}. ${a.brief}`).join('\n')}
+Founder ${S.founder} danışır. Suala ən uyğun 1-3 nəfər növbə ilə cavab verir. Founder kiminsə adını çəkibsə, yalnız o danışır. Hər kəs öz sahəsindən danışır, bir-birini təkrarlamır, razı deyilsə açıq deyir. Hər çıxış səslə oxunacaq: Azərbaycan dilində, canlı və peşəkar, 1-2 qısa cümlə, ən çox 35 söz, siyahı, link və emoji olmadan. Eşitmə proqramı sözləri və adları səhv yaza bilər, mənanı kontekstdən anla. Görmədiyiniz faktı uydurmayın. Vebdə yalnız founder yoxlamağı istəyəndə axtar.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':''}
+YALNIZ JSON qaytar: {"cavablar":[{"kim":"ad","soz":"çıxış"}]}`,
+      prompt:`${p?`${brief(p)}${p.plan?`\n\nQƏRAR: ${p.plan.xulase}`:''}\n\nƏVVƏLKİ PROTOKOL:\n${minutesText(p).slice(-6000)}${work?`\n\nGÖRÜLƏN İŞLƏR:\n${work}`:''}`:callContext(null,null)}\n\nZƏNGİN GEDİŞİ:\n${talkText(turns)||'Zəng yeni başlayıb.'}\n${S.founder}: ${text}`,onCall(){S.calls++;if(p)p.calls=(p.calls||0)+1},onSearch(n){S.searches=(S.searches||0)+n}});
+    const clean=t=>String(t||'').split('\n\n**Mənbələr**')[0].replace(/[*#_`]/g,'').trim(),j=readJson(out.split('\n\n**Mənbələr**')[0]);
+    const list=(j&&Array.isArray(j.cavablar)?j.cavablar:[]).slice(0,4).map(x=>({who:(team.find(a=>String(x&&x.kim||'').toLowerCase().includes(a.name.toLowerCase()))||c).id,text:clip(clean(x&&x.soz),700)})).filter(x=>x.text);
+    if(list.length)return list;if(j||/^\s*(```|\{)/.test(out))throw new Fail('Cavab oxunmadı. Bir də de.');return[{who:c.id,text:clip(clean(out),700)}]},
   async talk(d){const a=G(d.who),p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
     const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
     const out=await ask({brain:'claude',web:2,image,system:`Adın: ${a.name}. Vəzifən: ${a.role}. ${a.brief} Şirkət: ${S.co}. Bu gün: ${new Date().toISOString().slice(0,10)}.
 Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Azərbaycan dilində, canlı və peşəkar danış, 1-3 qısa cümlə, ən çox 55 söz. Siyahı, başlıq, link, emoji və mötərizə işlətmə. Lazım olsa, bir qısa sual ver. Founder ətraflı istəsə, uzun izah əvəzinə bunu ona iş kimi hazırlamağı təklif et. Eşitmə proqramı sözləri səhv yaza bilər, mənanı kontekstdən anla. Görmədiyin faktı uydurma. Vebdə yalnız founder yoxlamağı istəyəndə axtar.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':''}`,
       prompt:`${callContext(a,p)}\n\nZƏNGİN GEDİŞİ:\n${talkText(turns,a)||'Zəng yeni başlayıb.'}\n${S.founder}: ${text}\n\n${a.name} kimi cavab ver.`,onCall(){S.calls++;if(p)p.calls=(p.calls||0)+1},onSearch(n){S.searches=(S.searches||0)+n}});
     return out.split('\n\n**Mənbələr**')[0].replace(/[*#_`]/g,'').trim()},
-  async endCall(d){const a=G(d.who),p=d.project?S.projects.find(x=>x.id===d.project):null,turns=turnsOf(d.turns);if(turns.filter(x=>x.me).length<1)return null;
-    const c={id:uid(),who:a.id,name:a.name,project:p?p.id:null,at:Date.now(),secs:Math.min(36000,Math.max(0,Number(d.secs)||0)),video:!!d.video,turns,sum:'',todo:[]};
-    try{const r=await aiJson(ceo(),p?p.name:'Zəng',`Founder ${S.founder} ilə ${a.name} (${a.role}) arasındakı zəngin mətni:\n${talkText(turns,a)}\n\nKomanda: ${S.agents.map(x=>x.name).join(', ')}. Azərbaycan dilində yekunlaşdır. Yalnız danışılanı yaz, yeni iş uydurma. YALNIZ JSON: {"xulase":"1-3 cümlə: nə razılaşdırıldı","isler":[{"kim":"komandadan ad","ne":"zəngdə razılaşdırılan konkret iş"}]}`,p,x=>typeof x.xulase==='string');
+  async endCall(d){const all=d.who==='all',a=all?ceo():G(d.who),p=d.project?S.projects.find(x=>x.id===d.project):null,turns=turnsOf(d.turns);if(turns.filter(x=>x.me).length<1)return null;
+    const c={id:uid(),who:all?'all':a.id,name:all?'Bütün komanda':a.name,project:p?p.id:null,at:Date.now(),secs:Math.min(36000,Math.max(0,Number(d.secs)||0)),video:!!d.video,turns,sum:'',todo:[]};
+    try{const r=await aiJson(ceo(),p?p.name:'Zəng',`Founder ${S.founder} ilə ${all?'bütün komanda':`${a.name} (${a.role})`} arasındakı zəngin mətni:\n${talkText(turns,all?null:a)}\n\nKomanda: ${S.agents.map(x=>x.name).join(', ')}. Azərbaycan dilində yekunlaşdır. Yalnız danışılanı yaz, yeni iş uydurma. YALNIZ JSON: {"xulase":"1-3 cümlə: nə razılaşdırıldı","isler":[{"kim":"komandadan ad","ne":"zəngdə razılaşdırılan konkret iş"}]}`,p,x=>typeof x.xulase==='string');
       c.sum=clip(r.xulase,900);c.todo=(Array.isArray(r.isler)?r.isler:[]).filter(x=>x&&x.ne).slice(0,5).map(x=>({who:(S.agents.find(y=>String(x.kim||'').toLowerCase().includes(y.name.toLowerCase()))||a).id,what:clip(x.ne,600)}))}
     catch(e){if(!(e instanceof Fail))throw e;c.sum='Zəngin yekunu yazıla bilmədi: '+e.message}
-    S.talks=[c,...(S.talks||[])].slice(0,60);if(p&&S.projects.includes(p)&&c.todo.length+c.sum.length)p.minutes.push({who:a.id,name:a.name,role:a.role,text:`Founder ilə zəngin yekunu: ${c.sum}`,at:Date.now(),r:round(p)});
-    log(`${S.founder} ${a.name} ilə danışdı`,p?p.id:undefined);return c.id},
+    S.talks=[c,...(S.talks||[])].slice(0,60);if(p&&S.projects.includes(p)&&c.todo.length+c.sum.length)p.minutes.push({who:a.id,name:a.name,role:a.role,text:`${all?'Founderlə komanda zənginin':'Founder ilə zəngin'} yekunu: ${c.sum}`,at:Date.now(),r:round(p)});
+    log(all?`${S.founder} bütün komanda ilə zəng etdi`:`${S.founder} ${a.name} ilə danışdı`,p?p.id:undefined);return c.id},
   // Zəngdə razılaşdırılan işi verir
   callTask(d){const c=(S.talks||[]).find(x=>x.id===d.id),t=c&&c.todo[d.i];if(!t)throw new Fail('İş tapılmadı');if(t.given)throw new Fail('Bu iş artıq verilib');const p=c.project&&S.projects.find(x=>x.id===c.project);
     if(p)acts.assign({id:p.id,who:t.who,what:t.what});else acts.direct({id:t.who,what:t.what});t.given=true},
@@ -212,7 +229,8 @@ Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Az
   retry(d){const p=P(d.id);if(p.err)kick(p)},
   remove(d){const p=P(d.id);S.projects=S.projects.filter(x=>x!==p);S.log=S.log.filter(l=>l.pid!==p.id)},
   hire(d){if(S.agents.length>=30)throw new Fail('Komanda doludur (30 agent)');const a={id:uid(),...agentData(d)};const task=str(d.task,3000);S.agents.push(a);log(`${a.name} işə götürüldü: ${a.role}`);return{agent:a.id,task:task?newDirect(a,task).id:null}},
-  editAgent(d){const a=G(d.id);Object.assign(a,agentData(d,a))},
+  editAgent(d){const a=G(d.id),was=a.sex;Object.assign(a,agentData(d,a));if(a.sex!==was)delete a.voice},
+  async setVoice(d){const a=G(d.id),v=(await voices()).find(x=>x.id===d.voice);if(!v)throw new Fail('Səs tapılmadı');a.voice=v.id;a.voiceName=v.name;a.sex=v.sex},
   fire(d){const a=G(d.id);if(a.dept==='rehber')throw new Fail('CEO-nu çıxarmaq olmaz');if(activity().some(x=>x.who===a.id))throw new Fail('Agent hazırda işləyir. İşi bitəndən sonra çıxar.');S.agents=S.agents.filter(x=>x!==a);log(`${a.name} komandadan ayrıldı`)},
   direct(d){return newDirect(G(d.id),str(d.what,3000,'Tapşırıq')).id},
   reviseDirect(d){const t=D(d.id);if(t.st!=='review')throw new Fail('Bu qərar artıq verilib');t.fix=str(d.note,2000,'Düzəliş');runDirect(t)},
