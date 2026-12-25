@@ -31,10 +31,10 @@ export function readAnswer(content) {
   const list = [...src].slice(0, 10).map(([u, t]) => `- [${t && t !== host(u) ? `${t} (${host(u)})` : host(u)}](${u})`);
   return join(used).trim() + (list.length ? `\n\n**Mənbələr**\n${list.join("\n")}` : "");
 }
-async function claude(system, prompt, { lead, web, image, onSearch }) {
+async function claude(system, prompt, { lead, web, image, onSearch, noWeb = NO_WEB }) {
   const user = { role: "user", content: image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }, { type: "text", text: prompt }] : prompt };
   const model = (lead && process.env.CLAUDE_LEAD_MODEL) || process.env.CLAUDE_MODEL || "claude-haiku-5-5";
-  if (!web || webState() === "off") { const d = await claudeCall(model, system + NO_WEB, [user]); return readAnswer(d.content || []); }
+  if (!web || webState() === "off") { const d = await claudeCall(model, system + (webState() === "off" ? NO_WEB : noWeb), [user]); return readAnswer(d.content || []); }
   const tools = [{ type: "web_search_20250305", name: "web_search", max_uses: web }, { type: "web_fetch_20250910", name: "web_fetch", max_uses: web, max_content_tokens: 12_000, citations: { enabled: true } }];
   const messages = [user], all = [];
   try {
@@ -64,7 +64,7 @@ async function openai(system, prompt) {
   return (d.output || []).flatMap((x) => x.content || []).filter((x) => x.type === "output_text").map((x) => x.text).join("");
 }
 
-export async function ask({ brain, lead, web, image, system, prompt, onCall, onSearch }) {
+export async function ask({ brain, lead, web, noWeb, image, system, prompt, onCall, onSearch }) {
   const has = providers();
   const order = [brain === "openai" ? "openai" : "claude", brain === "openai" ? "claude" : "openai"].filter((k) => has[k]);
   if (!order.length) throw new Fail("Serverdə AI açarı yoxdur. Render-də ANTHROPIC_API_KEY əlavə et.");
@@ -75,7 +75,7 @@ export async function ask({ brain, lead, web, image, system, prompt, onCall, onS
       if (i) await sleep(i * 6000);
       try {
         onCall?.();
-        const out = (await (name === "claude" ? claude(system, prompt, { lead, web, image, onSearch }) : openai(system + NO_WEB, prompt))).trim();
+        const out = (await (name === "claude" ? claude(system, prompt, { lead, web, noWeb, image, onSearch }) : openai(system + NO_WEB, prompt))).trim();
         if (out) return out;
         last = `${title} boş cavab qaytardı.`;
       } catch (e) {

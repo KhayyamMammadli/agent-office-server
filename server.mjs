@@ -51,6 +51,7 @@ async function handle(req, res) {
     const result = await perform(String(d.act || ""), d.data);
     return send(200, { ok: true, result: result ?? null, tag: tag(), state: view() });
   }
+  if (at === "POST /api/diag") { const d = await readBody(req); console.log("zəng", String(d.m || "").replace(/[^\w@. -]/g, "").slice(0, 1200)); return send(200, { ok: true }); }
   if (at === "GET /api/voices") return send(200, { ok: true, voices: await listVoices() });
   if (at === "POST /api/say") { const d = await readBody(req); return send(200, { ok: true, ...(await sayText(String(d.who || ""), d.text)) }); }
   return send(404, { ok: false, error: "Tapılmadı" });

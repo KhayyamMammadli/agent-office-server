@@ -2,6 +2,7 @@
 import { Fail } from "./ai.mjs";
 const API = "https://api.elevenlabs.io", key = () => process.env.ELEVENLABS_API_KEY || "";
 const MODELS = () => [...new Set([process.env.ELEVENLABS_MODEL || "eleven_v4_turbo", "eleven_v3"])];
+let blocked = 0; // plan çatmırsa, hər cümlədə ElevenLabs gözlənilmir
 let trouble = "", list = null, listAt = 0, loading = null, libOff = 0;
 export const voiceState = () => (key() ? { on: true, err: trouble } : { on: false, err: "" });
 export const guessSex = (name) => (/^(musa|isa|mustafa|murtuza|rza|ata|baba|ağa|zöhrab|orxan|nurlan|elgün)$/i.test(name) ? "k" : /([aə]|aysu|nigar|gül|gün|nur|aytən|nərmin|sevinc|günel|aygün|könül|arzu|sevil|ayşən|gülnar|nuray|aysel|leyli|lalə)$/i.test(name) ? "q" : "k");
@@ -38,6 +39,7 @@ async function load() {
   listAt = Date.now(); return list;
 }
 export async function voices() {
+  blocked = 0;
   if (!key()) throw new Fail("Serverdə ELEVENLABS_API_KEY yoxdur");
   if (list?.length && Date.now() - listAt < 3_600_000) return list;
   loading ||= load().finally(() => { loading = null; });
@@ -56,6 +58,7 @@ export function assign(all, agents, who) {
 const cache = new Map(); // təkrar cümlələr (salamlaşma) üçün kredit xərclənmir
 export async function speech(agents, who, text) {
   text = String(text || "").trim().slice(0, 800); if (!text) throw new Fail("Mətn boşdur");
+  if (Date.now() < blocked) throw new Fail(trouble);
   for (let round = 0; round < 2; round++) {
     const v = assign(await voices(), agents, who);
     if (!v) { trouble = "ElevenLabs hesabında səs yoxdur. My Voices-ə qadın və kişi səsi əlavə et."; throw new Fail(trouble); }
@@ -74,7 +77,7 @@ export async function speech(agents, who, text) {
       list = list.filter((x) => !x.lib);
       // Plan alınandan sonra kitabxana tez açılsın: 5 dəqiqəyə yenidən yoxlanır, öz səsi yoxdursa dərhal
       if (list.length) { libOff = Date.now(); listAt = Date.now() - 3_300_000; continue; }
-      trouble = "Bu səslər üçün ElevenLabs-da Starter planı lazımdır"; list = null; throw new Fail(trouble);
+      trouble = "Bu səslər üçün ElevenLabs-da Starter planı lazımdır"; list = null; blocked = Date.now() + 120_000; throw new Fail(trouble);
     }
     trouble = last.message; throw last;
   }

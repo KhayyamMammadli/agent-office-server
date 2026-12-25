@@ -142,6 +142,13 @@ test("ElevenLabs: hər agentə öz səsi, xətada aydın səbəb", async () => {
   await stop(); await boot({ ELEVENLABS_API_KEY: "k", EL: "none" }); assert.match((await say(by("Aysu").id, "Salam")).error, /Starter/);
   assert.match((await say(by("Aysu").id, "Salam")).error, /Starter/, "ikinci cəhd də eyni aydın səbəbi deyir");
 });
+test("zəngdə veb yalnız istənəndə açılır, jurnala yalnız kodlar düşür", async () => {
+  const leyla = (await call("/api/state")).state.agents.find((a) => a.name === "Leyla").id, n = async () => (await call("/api/state")).state.searches || 0;
+  const a = await n(); await act("talk", { who: leyla, text: "Salam, necəsən?" }); assert.equal(await n(), a);
+  await act("talk", { who: leyla, text: "RƏQİB saytlarını yoxla" }); 
+  assert.equal((await call("/api/diag", { method: "POST", body: JSON.stringify({ m: "google@0.1 <x>" }) })).status, 200);
+  assert.equal((await call("/api/diag", { method: "POST", body: "{}" }, "yanlis")).status, 401);
+});
 test("ilk telefon kodsuz bağlanır, ikincisi bağlana bilmir", async () => {
   const a = "a".repeat(64), b = "b".repeat(64), pair = (k) => call("/api/pair", { method: "POST" }, k);
   assert.equal((await call("/api/state", {}, a)).status, 401);

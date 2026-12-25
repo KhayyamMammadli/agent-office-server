@@ -168,12 +168,16 @@ function callContext(a,p){
   if(!p)return S.projects.length?`Şirkətin layihələri: ${S.projects.slice(0,8).map(x=>`${x.name}: ${clip(x.plan?x.plan.xulase:x.brief,200)}`).join('\n')}`:'Şirkətdə hələ layihə yoxdur.';
   const mine=p.tasks.filter(t=>t.who===a.id&&t.out);
   return`${brief(p)}${p.plan?`\n\nQƏRAR: ${p.plan.xulase}`:''}\n\nİCLASIN PROTOKOLU:\n${minutesText(p).slice(-6000)}${mine.length?`\n\nSƏNİN İŞLƏRİN:\n${mine.map(t=>`${t.title}: ${clip(t.out,1800)}`).join('\n\n')}`:''}`}
+// Zəngdə veb aləti yalnız istənəndə qoşulur: onsuz cavab xeyli tez gəlir
+const WEBASK=/yoxla|axtar|internet|sayt|veb|web|google|link|onlayn|\.az|\.com|xəbər|məzənnə|bazar qiym|rəqib/i;
+const wantsWeb=(t,turns)=>WEBASK.test(t)||(/^\s*(bəli|hə|həə|aha|ok|okey|olar|yaxşı|buyur|et)(?=$|[\s,.!])/i.test(t)&&WEBASK.test((turns.at(-1)||{}).text||''));
+const NOT_NOW='\n\nVeb axtarışın var, amma bu cavabda açılmayıb. "İnternetə çıxışım yoxdur" demə. Sayt və ya təzə məlumat lazımdırsa, "Saytı yoxlayım?" deyə soruş. Yoxlamadığını yoxlanmış kimi göstərmə.';
 export const acts={
   // Bütün komanda ilə zəng: bir sorğuda kimin danışacağı və nə deyəcəyi qayıdır
   async groupTalk(d){const p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns),team=S.agents.slice(0,12),c=ceo();
     const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
     const work=p?p.tasks.filter(t=>t.out).map(t=>`${t.title} (${nameOf(t.who)}): ${clip(t.out,700)}`).join('\n'):'';
-    const out=await ask({brain:'claude',web:2,image,lead:true,system:`Sən ${S.co} şirkətinin video iclasında bütün komandanı canlandırırsan. Bu gün: ${new Date().toISOString().slice(0,10)}.
+    const out=await ask({brain:'claude',web:wantsWeb(text,turns)?2:0,noWeb:NOT_NOW,image,lead:true,system:`Sən ${S.co} şirkətinin video iclasında bütün komandanı canlandırırsan. Bu gün: ${new Date().toISOString().slice(0,10)}.
 Komanda:\n${team.map(a=>`${a.name}: ${a.role}. ${a.brief}`).join('\n')}
 Founder ${S.founder} danışır. Suala ən uyğun 1-3 nəfər növbə ilə cavab verir. Founder kiminsə adını çəkibsə, yalnız o danışır. Hər kəs öz sahəsindən danışır, bir-birini təkrarlamır, razı deyilsə açıq deyir. Hər çıxış səslə oxunacaq: Azərbaycan dilində, canlı və peşəkar, 1-2 qısa cümlə, ən çox 35 söz, siyahı, link və emoji olmadan. Eşitmə proqramı sözləri və adları səhv yaza bilər, mənanı kontekstdən anla. Görmədiyiniz faktı uydurmayın. Vebdə yalnız founder yoxlamağı istəyəndə axtar.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':''}
 YALNIZ JSON qaytar: {"cavablar":[{"kim":"ad","soz":"çıxış"}]}`,
@@ -183,7 +187,7 @@ YALNIZ JSON qaytar: {"cavablar":[{"kim":"ad","soz":"çıxış"}]}`,
     if(list.length)return list;if(j||/^\s*(```|\{)/.test(out))throw new Fail('Cavab oxunmadı. Bir də de.');return[{who:c.id,text:clip(clean(out),700)}]},
   async talk(d){const a=G(d.who),p=d.project?P(d.project):null,text=str(d.text,2000,'Söz'),turns=turnsOf(d.turns);
     const image=typeof d.image==='string'&&d.image.length<500000&&/^[A-Za-z0-9+/=]+$/.test(d.image)?d.image:'';
-    const out=await ask({brain:'claude',web:2,image,system:`Adın: ${a.name}. Vəzifən: ${a.role}. ${a.brief} Şirkət: ${S.co}. Bu gün: ${new Date().toISOString().slice(0,10)}.
+    const out=await ask({brain:'claude',web:wantsWeb(text,turns)?2:0,noWeb:NOT_NOW,image,system:`Adın: ${a.name}. Vəzifən: ${a.role}. ${a.brief} Şirkət: ${S.co}. Bu gün: ${new Date().toISOString().slice(0,10)}.
 Founder ${S.founder} ilə telefonda danışırsan. Cavabın səslə oxunacaq: Azərbaycan dilində, canlı və peşəkar danış, 1-3 qısa cümlə, ən çox 55 söz. Siyahı, başlıq, link, emoji və mötərizə işlətmə. Lazım olsa, bir qısa sual ver. Founder ətraflı istəsə, uzun izah əvəzinə bunu ona iş kimi hazırlamağı təklif et. Eşitmə proqramı sözləri səhv yaza bilər, mənanı kontekstdən anla. Görmədiyin faktı uydurma. Vebdə yalnız founder yoxlamağı istəyəndə axtar.${image?' Şəkil founderin kamerasından bu andır: yalnız sualına aiddirsə istifadə et, insanın görünüşünü şərh etmə.':''}`,
       prompt:`${callContext(a,p)}\n\nZƏNGİN GEDİŞİ:\n${talkText(turns,a)||'Zəng yeni başlayıb.'}\n${S.founder}: ${text}\n\n${a.name} kimi cavab ver.`,onCall(){S.calls++;if(p)p.calls=(p.calls||0)+1},onSearch(n){S.searches=(S.searches||0)+n}});
     return out.split('\n\n**Mənbələr**')[0].replace(/[*#_`]/g,'').trim()},
