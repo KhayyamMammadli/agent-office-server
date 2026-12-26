@@ -30,6 +30,8 @@ export async function api(link, key, path, { method = "GET", data, max = 300_000
 export const why = (name, r, need) => new Fail(r.status === 401 ? `${name} açarı etibarsızdır` : r.status === 403 ? `${name} açarının icazəsi çatmır${need ? ": " + need : ""}` : r.status === 402 ? `${name} ödəniş tələb edir` : r.status === 429 ? `${name} limiti dolub, bir az sonra yoxla` : `${name} cavab vermədi (${r.status})${r.json?.message ? ": " + String(r.json.message).slice(0, 160) : ""}`);
 export async function check(link, key) {
   const k = KINDS[link.kind], r = await api(link, key, k ? k.check : "/");
+  // Figma: 403 həm yanlış açar, həm də çatmayan icazə deməkdir. Fayl oxumaq icazəsi olan açar bəs edir.
+  if (link.kind === "figma" && r.status === 403) { if (/invalid token|expired/i.test(r.text)) throw new Fail("Figma açarı etibarsızdır"); return; }
   // Tək layihə üçün yaradılmış Supabase açarı siyahını oxuya bilməyə bilər, bu normaldır
   if (r.status === 401 || (k && !r.ok && !(link.kind === "supabase" && r.status === 403))) throw why(link.name, r);
 }
@@ -65,4 +67,19 @@ export function safeSql(sql) {
   if (/\btruncate\b|\bdelete\s+from\b|\bdrop\s+(?!policy|trigger|index|constraint|default|not\s+null)\w+|\bdo\s*(\$|language|')|\bexecute\s+(?!function|procedure|on)|\b(alter|create|drop)\s+(role|user|database|system)\b|\bset\s+(session|local)?\s*(role|authorization)\b|\bcopy\b|\bthen\s+delete\b|\bdisable\s+row\s+level\b|\bbypassrls\b/i.test(s)) throw new Fail("Bu SQL məlumat silə və ya qorunmanı söndürə bilər, ona görə icazə verilmir");
   if (s.split(";").some((q) => /^\s*update\s/i.test(q) && !/\bwhere\b/i.test(q))) throw new Fail("Şərtsiz UPDATE bütün sətirləri dəyişər, ona görə icazə verilmir");
   return sql;
+}
+
+/* Figma: REST API faylı oxuyur, çəkmir. Pulsuz planda aylıq oxuma limiti azdır, ona görə nəticə yadda saxlanır. */
+export const figmaKey = (u) => (/figma\.com\/(?:design|file|board|proto|slides)\/([A-Za-z0-9]{10,60})/.exec(u || "") || [])[1] || "";
+export async function figmaRead(link, key, id) {
+  const r = await api(link, key, `/files/${id}?depth=6`, { max: 12_000_000 });
+  if (r.status === 429) throw new Fail("Figma-nın fayl oxuma limiti dolub (pulsuz planda aylıq limit çox azdır). Sonra yoxla.");
+  if (r.status === 404) throw new Fail("Figma faylı tapılmadı və ya bu hesabın ona girişi yoxdur");
+  if (r.status === 403) throw new Fail("Figma açarına File content: Read icazəsi lazımdır və ya fayla girişi yoxdur");
+  if (!r.ok || !r.json?.document) throw why("Figma", r);
+  const out = [], hex = (c) => "#" + [c.r, c.g, c.b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join(""), colors = new Map(), fonts = new Map(), texts = (n, l) => { if (n.type === "TEXT" && n.characters?.trim()) { l.push(n.characters.trim().replace(/\s+/g, " ").slice(0, 80)); const f = n.style && `${n.style.fontFamily} ${n.style.fontSize}`; if (f) fonts.set(f, (fonts.get(f) || 0) + 1); } for (const p of n.fills || []) if (p.type === "SOLID" && p.visible !== false && p.color) colors.set(hex(p.color), (colors.get(hex(p.color)) || 0) + 1); for (const k of n.children || []) texts(k, l); return l; };
+  let frames = 0;
+  for (const p of r.json.document.children || []) { out.push(`Səhifə: ${p.name}`); const list = (p.children || []).flatMap((n) => (n.type === "SECTION" ? n.children || [] : [n])); for (const n of list.slice(0, 40)) { const t = texts(n, []); if (!/FRAME|COMPONENT|INSTANCE|GROUP/.test(n.type)) continue; frames++; const b = n.absoluteBoundingBox; out.push(`- ${n.name}${b ? ` (${Math.round(b.width)}x${Math.round(b.height)})` : ""}: ${[...new Set(t)].slice(0, 25).join(" | ") || "mətn yoxdur"}`); } }
+  const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]).join(", ");
+  return { name: String(r.json.name || "Figma faylı").slice(0, 80), frames, ctx: `${out.join("\n").slice(0, 7000)}\nRənglər: ${top(colors, 10) || "yoxdur"}\nŞriftlər: ${top(fonts, 6) || "yoxdur"}` };
 }

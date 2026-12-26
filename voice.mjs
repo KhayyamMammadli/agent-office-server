@@ -15,10 +15,11 @@ function explain(status, d) {
   if (status === 429) return "ElevenLabs məşğuldur, bir az sonra yoxla";
   return `ElevenLabs cavab vermədi (${status})`;
 }
-async function el(path, body) {
+async function el(path, body, n = 0) {
   let r; try { r = await fetch(API + path, { method: body ? "POST" : "GET", signal: AbortSignal.timeout(25_000), headers: { "xi-api-key": key(), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); }
   catch { throw Object.assign(new Fail("ElevenLabs-a qoşulmaq olmadı"), { code: 0 }); }
   if (r.ok) return r;
+  if (r.status === 409 && n < 3) { await new Promise((k) => setTimeout(k, 500 * (n + 1))); return el(path, body, n + 1); } // eyni səs iki sorğuda birdən qoşulanda
   const d = await r.json().catch(() => ({})); console.error("elevenlabs", r.status, JSON.stringify(d).slice(0, 300));
   throw Object.assign(new Fail(explain(r.status, d)), { code: r.status });
 }

@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { openStore } from "./store.mjs";
 import { providers } from "./ai.mjs";
-import { start, flush, view, tag, waitChange, perform, listVoices, sayText, options, liveStart, liveNext, listen, listFaces, openAvatar, isBusy, knownDevice, pair, unpair, Fail } from "./engine.mjs";
+import { start, flush, view, tag, waitChange, perform, listVoices, sayText, options, liveStart, liveNext, listen, listFaces, openAvatar, isBusy, news, designOf, plugin, knownDevice, pair, unpair, Fail } from "./engine.mjs";
 
 const TOKEN = process.env.OFFICE_TOKEN || "";
 const port = Number(process.env.PORT || 3000);
@@ -27,8 +27,10 @@ async function readBody(req, limit = 40_000) {
 }
 
 async function handle(req, res) {
+  const cors = req.url.startsWith("/api/plugin/") ? { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-max-age": "600" } : {};
+  if (req.method === "OPTIONS" && cors["access-control-max-age"]) { res.writeHead(204, cors); return res.end(); }
   const send = (status, body) => {
-    let data = Buffer.from(JSON.stringify(body)); const h = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    let data = Buffer.from(JSON.stringify(body)); const h = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...cors };
     if (data.length > 1400 && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) { data = gzipSync(data); h["content-encoding"] = "gzip"; }
     res.writeHead(status, h); res.end(data);
   };
@@ -40,6 +42,12 @@ async function handle(req, res) {
     if (await pair(sha(given(req)).toString("hex"))) return send(200, { ok: true });
     return send(409, { ok: false, code: "TAKEN", error: "Server başqa telefona bağlıdır" });
   }
+  // Figma plugini: öz açarı var, yalnız hazır dizaynları oxuyur
+  if (cors["access-control-max-age"]) {
+    const r = await plugin(at, sha(given(req)).toString("hex"), req.method === "POST" ? await readBody(req) : {}, url.searchParams.get("id"));
+    if (!r) { if (++bad > 30) await new Promise((k) => setTimeout(k, 3000)); return send(401, { ok: false, error: "Bağlantı kodu yanlışdır və ya vaxtı keçib" }); }
+    return send(200, { ok: true, ...r });
+  }
   if (!authorized(req)) { if (++bad > 30) await new Promise((r) => setTimeout(r, 3000)); return send(401, { ok: false, code: "UNAUTHORIZED", error: "Giriş kodu yanlışdır" }); }
   used = Date.now();
   if (at === "GET /api/state") {
@@ -47,6 +55,8 @@ async function handle(req, res) {
     if (t) { await waitChange(t, 25_000); if (t === tag()) return send(200, { ok: true, tag: t }); }
     return send(200, { ok: true, tag: tag(), state: view() });
   }
+  if (at === "GET /api/news") return send(200, { ok: true, ...(await news(Number(url.searchParams.get("after")) || 0, url.searchParams.get("wait") ? 25_000 : 0)) });
+  if (at === "GET /api/design") return send(200, { ok: true, ...designOf(String(url.searchParams.get("id") || "")) });
   if (at === "POST /api/unpair") { await unpair(sha(given(req)).toString("hex")); return send(200, { ok: true }); }
   if (at === "POST /api/act") {
     const d = await readBody(req, 600_000);

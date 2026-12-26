@@ -118,6 +118,26 @@ export async function ask({ brain, lead, web, noWeb, image, system, prompt, onCa
   throw new Fail(last);
 }
 
+// Bir böyük cavab (dizayn): kod modeli ilə, alətsiz
+export async function make({ system, prompt, max = 12_000, onCall }) {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Fail("Dizayn üçün serverdə Claude açarı lazımdır");
+  let model = process.env.CLAUDE_DESIGN_MODEL || process.env.CLAUDE_CODE_MODEL || "claude-sonnet-5-6"; const small = process.env.CLAUDE_MODEL || "claude-haiku-5-5";
+  for (let i = 0; ; i++) {
+    try {
+      onCall?.();
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(280_000), headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" }, body: JSON.stringify({ model, max_tokens: max + 4000, system, messages: [{ role: "user", content: prompt }] }) });
+      const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(String(d?.error?.message || r.status)), { status: r.status });
+      const t = (d.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(); if (t) return t; throw new Error("boş cavab");
+    } catch (e) {
+      console.error("make", e.status || e.name, String(e.message).slice(0, 200));
+      if (e.status === 404 && model !== small) { model = small; continue; }
+      if (/credit|balance|quota|billing/i.test(e.message)) throw new Fail("Claude hesabının krediti bitib. Balansı artır və yenidən cəhd et.");
+      if ([400, 401, 403, 413].includes(e.status)) throw new Fail(`Claude sorğunu qəbul etmədi: ${String(e.message).slice(0, 140)}`);
+      if (i >= 2) throw new Fail("Claude hazırda cavab vermir. Bir az sonra yenidən cəhd et."); await sleep((i + 1) * 6000);
+    }
+  }
+}
+
 /* Kod işi: Claude alətlərlə addım-addım işləyir. Xərc limiti var ki, ilişmiş iş krediti yeməsin. */
 const BUDGET = () => Number(process.env.CODE_BUDGET) || 1_500_000, STEPS = 70;
 export async function toolLoop({ system, prompt, tools, run, finished, onUsage }) {

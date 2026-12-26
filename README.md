@@ -39,3 +39,8 @@ Vəziyyət `state.ai.stt` və `state.ai.avatar` içindədir: `{on, err}`. `on: f
 - `live.mjs` Soniox və Anam · `voice.mjs` ElevenLabs
 - `builder.mjs` repoda kod, budaq və pull request · `links.mjs` Render, Supabase və digər platformalar
 - `ai.mjs` Claude / OpenAI · `source.mjs` link və GitHub · `store.mjs` baza və şifrələmə · `server.mjs` HTTP
+
+## Dizayn, Figma və bildirişlər
+- Dizayner agent ekranları HTML kimi çəkir (`design.mjs`, model: `CLAUDE_DESIGN_MODEL`, yoxdursa `CLAUDE_CODE_MODEL`). App: `GET /api/design?id=layihə:dizayn`.
+- Figma plugini `/api/plugin/*` ünvanlarını işlədir. App-dəki birdəfəlik kodla qoşulur, yalnız dizaynları oxuyur.
+- `GET /api/news?after=N&wait=1` telefon üçün bildirişləri verir.
